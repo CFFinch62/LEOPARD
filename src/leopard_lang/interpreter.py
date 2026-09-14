@@ -36,6 +36,7 @@ _GUI_ONLY_NAMES = {
     "open_file_dialog", "save_file_dialog", "color_dialog", "font_dialog",
     "set_cursor", "close_window", "maximize_window", "minimize_window",
     "play_sound", "stop_sound", "play_music", "stop_music", "pause_music",
+    "list_serial_ports",
 }
 
 
@@ -258,6 +259,9 @@ class Interpreter:
 
     def _exec_ControlDecl(self, stmt: ast.ControlDecl, env: Environment) -> None:
         raise LeopardRuntimeError(stmt.line, "control declarations need a window (not available yet)")
+
+    def _exec_ComponentDecl(self, stmt: ast.ComponentDecl, env: Environment) -> None:
+        raise LeopardRuntimeError(stmt.line, f"a {stmt.kind} needs a window (not available yet)")
 
     def _exec_MenuDecl(self, stmt: ast.MenuDecl, env: Environment) -> None:
         raise LeopardRuntimeError(stmt.line, "menus need a window (not available yet)")

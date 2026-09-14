@@ -30,6 +30,13 @@ CONTROL_DECL_TYPES = {
     TokenType.GRAPHICS,
 }
 
+COMPONENT_DECL_TYPES = {
+    TokenType.SERIALPORT,
+    TokenType.TCPCLIENT,
+    TokenType.UDPLISTENER,
+    TokenType.TIMER,
+}
+
 _BUILTINS = {
     TokenType.STR,
     TokenType.NUM,
@@ -107,6 +114,14 @@ _BUILTINS = {
     TokenType.IS_STRING,
     TokenType.IS_LIST,
     TokenType.TYPE_OF,
+    TokenType.HEX,
+    TokenType.FROM_HEX,
+    TokenType.BIT_AND,
+    TokenType.BIT_OR,
+    TokenType.BIT_XOR,
+    TokenType.NMEA_CHECKSUM,
+    TokenType.NMEA_VALID,
+    TokenType.LIST_SERIAL_PORTS,
 }
 
 # Reserved words valid in expression position, resolving like a plain identifier.
@@ -148,6 +163,9 @@ _EVENT_KEYWORDS = {
     TokenType.SELECT: "select",
     TokenType.CLOSE: "close",
     TokenType.MOUSEMOVE: "mousemove",
+    TokenType.RECEIVE: "receive",
+    TokenType.DISCONNECT: "disconnect",
+    TokenType.TICK: "tick",
 }
 
 
@@ -268,6 +286,8 @@ class Parser:
             return self._event_handler()
         if self._check(*CONTROL_DECL_TYPES):
             return self._control_decl()
+        if self._check(*COMPONENT_DECL_TYPES):
+            return self._component_decl()
 
         return self._simple_statement()
 
@@ -405,6 +425,19 @@ class Parser:
             line=kind_tok.line,
         )
 
+    # -- components (GRAMMAR.md §17) ----------------------------------------------
+
+    def _component_decl(self) -> ast.ComponentDecl:
+        kind_tok = self._advance()
+        self._expect(TokenType.AS, f"expected 'as' after '{kind_tok.lexeme}'")
+        name_tok = self._expect(TokenType.IDENTIFIER, f"expected a {kind_tok.lexeme} name after 'as'")
+        self._expect(
+            TokenType.NEWLINE,
+            f"expected a new line after the {kind_tok.lexeme} declaration "
+            f"(a {kind_tok.lexeme} has no position or size)",
+        )
+        return ast.ComponentDecl(kind=kind_tok.lexeme, name=name_tok.lexeme, line=kind_tok.line)
+
     # -- menus (GRAMMAR.md §8) ---------------------------------------------------
 
     def _menu_decl(self) -> ast.MenuDecl:
@@ -470,7 +503,8 @@ class Parser:
         if not self._check(*_EVENT_KEYWORDS):
             raise LeopardSyntaxError(
                 self._peek().line,
-                "expected 'click', 'change', 'select', 'close', or 'mousemove' after 'on'",
+                "expected 'click', 'change', 'select', 'close', 'mousemove', 'receive', "
+                "'disconnect', or 'tick' after 'on'",
             )
         event = _EVENT_KEYWORDS[self._advance().type]
 

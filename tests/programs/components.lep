@@ -1,0 +1,34 @@
+window "Components", 400, 200:
+    label "Waiting..." as fixLabel at 10, 10, 380, 24
+    serialport as gps
+    tcpclient as feed
+    udplistener as net
+    timer as clock
+
+    gps.device = "/dev/ttyUSB0"
+    gps.baud = 4800
+    feed.host = "192.168.1.10"
+    feed.port = 10110
+    net.port = 10110
+    clock.interval = 5000
+
+    on receive gps:
+        if nmea_valid(gps.line):
+            fixLabel.text = gps.line
+            gps.write_line("$PXXX,ACK*" & nmea_checksum("PXXX,ACK"))
+
+    on receive feed:
+        fixLabel.text = feed.line
+
+    on receive net:
+        fixLabel.text = net.sender & ": " & net.line
+
+    on disconnect gps:
+        clock.start()
+
+    on disconnect feed:
+        clock.start()
+
+    on tick clock:
+        if gps.open() and feed.open():
+            clock.stop()

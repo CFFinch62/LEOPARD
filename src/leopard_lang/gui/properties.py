@@ -14,6 +14,7 @@ from PyQt6.QtGui import QAction, QFont
 from PyQt6.QtWidgets import QComboBox, QListWidget, QTextEdit, QWidget
 
 from ..errors import LeopardRuntimeError, describe_type
+from .components import LeopardComponent
 from .turtle_canvas import TurtleCanvas
 
 
@@ -142,9 +143,14 @@ class PropertyDispatcher:
     def is_gui_object(self, obj: Any) -> bool:
         # QAction (menu items/checkitems, GRAMMAR.md §8) isn't a QWidget in Qt —
         # it's the one non-widget object this dispatcher needs to recognize.
-        return isinstance(obj, (QWidget, QAction))
+        return isinstance(obj, (QWidget, QAction, LeopardComponent))
 
     def get(self, widget: QWidget, name: str, line: int) -> Any:
+        if isinstance(widget, LeopardComponent):
+            try:
+                return widget.get_property(name)
+            except ValueError as exc:
+                raise LeopardRuntimeError(line, str(exc)) from exc
         getter = _GETTERS.get(name)
         if getter is None:
             raise LeopardRuntimeError(line, f"'.{name}' is not a recognized property")
@@ -154,6 +160,12 @@ class PropertyDispatcher:
             raise LeopardRuntimeError(line, str(exc)) from exc
 
     def set(self, widget: QWidget, name: str, value: Any, line: int) -> None:
+        if isinstance(widget, LeopardComponent):
+            try:
+                widget.set_property(name, value)
+            except ValueError as exc:
+                raise LeopardRuntimeError(line, str(exc)) from exc
+            return
         if name in _READ_ONLY_PROPS:
             raise LeopardRuntimeError(line, f"'.{name}' is read-only")
         setter = _SETTERS.get(name)

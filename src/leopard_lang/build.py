@@ -94,6 +94,9 @@ _GUI_HIDDEN_IMPORTS = [
     "leopard_lang.gui.methods",
     "leopard_lang.gui.dialogs",
     "leopard_lang.gui.sound",
+    "leopard_lang.gui.components",
+    "PyQt6.QtNetwork",
+    "PyQt6.QtSerialPort",
 ]
 
 

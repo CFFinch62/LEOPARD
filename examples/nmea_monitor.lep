@@ -1,0 +1,198 @@
+# NMEA monitor - receive NMEA 0183 sentences from a serial port (a GPS on a
+# USB adapter), a TCP server, or a UDP broadcast (a Wi-Fi/Ethernet NMEA
+# multiplexer), check every checksum, and decode position, speed and course
+# from RMC sentences.
+#
+# Pick a source, fill in the device (or host) and baud (or port), then Open.
+#   Serial: device like /dev/ttyUSB0 (Linux) or COM3 (Windows), baud 4800
+#           (38400 for AIS). On Linux your user must be in the "dialout" group.
+#   TCP:    the multiplexer's address, usually port 10110
+#   UDP:    leave host blank; port is usually 10110
+#
+# Every source works the same way: `on receive` runs once per sentence, and the
+# sentence itself is the component's `.line`.
+
+window "NMEA Monitor", 720, 540:
+
+    label "Source:" as sourceLabel at 10, 13, 50, 20
+    combobox as sourceCombo at 60, 10, 90, 24
+    label "Device / host:" as addrLabel at 160, 13, 90, 20
+    textbox as addrBox at 250, 10, 200, 24
+    label "Baud / port:" as portLabel at 460, 13, 80, 20
+    textbox as portBox at 540, 10, 80, 24
+    button "Open" as openButton at 630, 10, 80, 24
+
+    groupbox "Position (from RMC)" as fixGroup at 10, 44, 700, 80
+    label "Latitude: -" as latLabel at 20, 64, 220, 20
+    label "Longitude: -" as lonLabel at 250, 64, 220, 20
+    label "Fix: -" as fixLabel at 480, 64, 220, 20
+    label "Speed: -" as speedLabel at 20, 92, 220, 20
+    label "Course: -" as courseLabel at 250, 92, 220, 20
+    label "UTC: -" as utcLabel at 480, 92, 220, 20
+
+    label "Status: closed" as statusLabel at 10, 134, 400, 20
+    label "Sentences: 0 good, 0 bad" as countLabel at 420, 134, 290, 20
+    listbox as sentenceList at 10, 160, 700, 370
+
+    serialport as gps
+    tcpclient as feed
+    udplistener as net
+    timer as watchdog
+
+    sourceCombo.items = ["Serial", "TCP", "UDP"]
+    sourceCombo.selected = 1
+    portBox.text = "4800"
+    ports = list_serial_ports()
+    if ports.length > 0:
+        addrBox.text = ports[1]
+    else:
+        addrBox.text = "/dev/ttyUSB0"
+
+    is_open = false
+    quiet_seconds = 0
+    # A function can't assign to a window-level variable, but it can change the
+    # items of a list that lives there - so the two counters live in one list.
+    counts = [0, 0]
+    watchdog.interval = 1000
+
+    # -- decoding -------------------------------------------------------------
+
+    function degrees(value, hemisphere, degree_digits):
+        # NMEA writes angles as degrees then minutes: 4807.038 is 48 deg 07.038 min.
+        if value = "":
+            return "-"
+        whole = num(left(value, degree_digits))
+        minutes = num(substring(value, degree_digits + 1, value.length))
+        return str(round(whole + minutes / 60, 5)) & " " & hemisphere
+
+    function show_rmc(fields):
+        # $GPRMC,time,status,lat,N/S,lon,E/W,speed(knots),course,date,...
+        if fields.length < 10:
+            return
+        if fields[3] = "A":
+            fixLabel.text = "Fix: valid"
+        else:
+            fixLabel.text = "Fix: none (receiver has no position yet)"
+        latLabel.text = "Latitude: " & degrees(fields[4], fields[5], 2)
+        lonLabel.text = "Longitude: " & degrees(fields[6], fields[7], 3)
+        if fields[8] <> "":
+            speedLabel.text = "Speed: " & fields[8] & " kn"
+        if fields[9] <> "":
+            courseLabel.text = "Course: " & fields[9] & " deg true"
+        if fields[2].length >= 6:
+            utcLabel.text = "UTC: " & left(fields[2], 2) & ":" & substring(fields[2], 3, 4) & ":" & substring(fields[2], 5, 6)
+
+    function take(sentence):
+        if nmea_valid(sentence):
+            counts[1] = counts[1] + 1
+            body = left(sentence, index_of(sentence, "*") - 1)
+            fields = split(body, ",")
+            # The first field is talker + type: GPRMC, GNRMC, IIRMC ... all RMC.
+            if ends_with(fields[1], "RMC"):
+                show_rmc(fields)
+        else:
+            counts[2] = counts[2] + 1
+            sentence = sentence & "   <-- bad checksum"
+        countLabel.text = "Sentences: " & str(counts[1]) & " good, " & str(counts[2]) & " bad"
+        sentenceList.items.add(sentence)
+        if sentenceList.items.length > 200:
+            sentenceList.items = remove_at(sentenceList.items, 1)
+        sentenceList.selected = sentenceList.items.length
+
+    # -- opening and closing ----------------------------------------------------
+
+    function close_all():
+        gps.close()
+        feed.close()
+        net.close()
+        watchdog.stop()
+        openButton.text = "Open"
+        sourceCombo.enabled = true
+
+    function open_selected():
+        # Returns "" on success, or the reason it failed.
+        source = sourceCombo.items[sourceCombo.selected]
+        number = num_or_zero(portBox.text)
+        if number = 0:
+            return "baud / port must be a whole number"
+        if source = "Serial":
+            gps.device = addrBox.text
+            gps.baud = number
+            if not gps.open():
+                return gps.last_error
+        elseif source = "TCP":
+            feed.host = addrBox.text
+            feed.port = number
+            if not feed.open():
+                return feed.last_error
+        else:
+            net.port = number
+            if not net.open():
+                return net.last_error
+        return ""
+
+    function num_or_zero(digits):
+        # num() stops the program on text that isn't a number; check first.
+        if digits = "":
+            return 0
+        for i = 1 to digits.length:
+            if not contains("0123456789", digits[i]):
+                return 0
+        return num(digits)
+
+    on change sourceCombo:
+        source = sourceCombo.items[sourceCombo.selected]
+        if source = "Serial":
+            portBox.text = "4800"
+        else:
+            portBox.text = "10110"
+            if source = "UDP":
+                addrBox.text = ""
+
+    on click openButton:
+        if is_open:
+            close_all()
+            is_open = false
+            statusLabel.text = "Status: closed"
+        else:
+            problem = open_selected()
+            if problem = "":
+                is_open = true
+                quiet_seconds = 0
+                openButton.text = "Close"
+                sourceCombo.enabled = false
+                statusLabel.text = "Status: open, waiting for data"
+                watchdog.start()
+            else:
+                statusLabel.text = "Status: could not open - " & problem
+
+    # -- receiving --------------------------------------------------------------
+
+    on receive gps:
+        quiet_seconds = 0
+        take(gps.line)
+
+    on receive feed:
+        quiet_seconds = 0
+        take(feed.line)
+
+    on receive net:
+        quiet_seconds = 0
+        take(net.line)
+
+    on disconnect gps:
+        close_all()
+        is_open = false
+        statusLabel.text = "Status: serial port lost - " & gps.last_error
+
+    on disconnect feed:
+        close_all()
+        is_open = false
+        statusLabel.text = "Status: connection lost - " & feed.last_error
+
+    on tick watchdog:
+        quiet_seconds = quiet_seconds + 1
+        if quiet_seconds = 1:
+            statusLabel.text = "Status: open, receiving"
+        elseif quiet_seconds >= 5:
+            statusLabel.text = "Status: open, no data for " & str(quiet_seconds) & " s"

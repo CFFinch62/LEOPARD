@@ -162,6 +162,75 @@
     ],
     "description": "A turtle-graphics canvas control"
   },
+  "Serial port": {
+    "prefix": "serialport",
+    "body": [
+      "serialport as ${1:gps}",
+      "${1:gps}.device = \"${2:/dev/ttyUSB0}\"",
+      "${1:gps}.baud = ${3:4800}",
+      "if not ${1:gps}.open():",
+      "    notice \"Can't open ${1:gps}: \" & ${1:gps}.last_error",
+      "",
+      "on receive ${1:gps}:",
+      "    ${0}"
+    ],
+    "description": "A serial port component that receives lines (and can write)"
+  },
+  "TCP client": {
+    "prefix": "tcpclient",
+    "body": [
+      "tcpclient as ${1:feed}",
+      "${1:feed}.host = \"${2:192.168.1.10}\"",
+      "${1:feed}.port = ${3:10110}",
+      "if not ${1:feed}.open():",
+      "    notice \"Can't connect: \" & ${1:feed}.last_error",
+      "",
+      "on receive ${1:feed}:",
+      "    ${0}"
+    ],
+    "description": "A receive-only TCP client component"
+  },
+  "UDP listener": {
+    "prefix": "udplistener",
+    "body": [
+      "udplistener as ${1:net}",
+      "${1:net}.port = ${2:10110}",
+      "if not ${1:net}.open():",
+      "    notice \"Can't listen: \" & ${1:net}.last_error",
+      "",
+      "on receive ${1:net}:",
+      "    ${0}"
+    ],
+    "description": "A UDP listener component (receive only)"
+  },
+  "Timer": {
+    "prefix": "timer",
+    "body": [
+      "timer as ${1:clock}",
+      "${1:clock}.interval = ${2:1000}",
+      "${1:clock}.start()",
+      "",
+      "on tick ${1:clock}:",
+      "    ${0}"
+    ],
+    "description": "A timer component that fires on tick"
+  },
+  "On receive": {
+    "prefix": "onreceive",
+    "body": [
+      "on receive ${1:gps}:",
+      "    ${0}"
+    ],
+    "description": "Handle a line received by a serialport, tcpclient or udplistener"
+  },
+  "On disconnect": {
+    "prefix": "ondisconnect",
+    "body": [
+      "on disconnect ${1:gps}:",
+      "    ${0}"
+    ],
+    "description": "Handle a serialport or tcpclient connection being lost"
+  },
   "On click": {
     "prefix": "onclick",
     "body": [

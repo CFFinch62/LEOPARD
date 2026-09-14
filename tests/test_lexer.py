@@ -160,6 +160,8 @@ def test_comment_only_line_does_not_affect_indentation():
     "escape, expected",
     [
         (r"\n", "\n"),
+        (r"\r", "\r"),
+        (r"\t", "\t"),
         (r"\"", '"'),
         (r"\\", "\\"),
     ],

@@ -483,7 +483,8 @@ def test_grammar_examples_parse_without_error(path: pathlib.Path):
         ),
         (
             "on whoops:\n    x = 1\n",
-            "Line 1: expected 'click', 'change', 'select', 'close', or 'mousemove' after 'on'",
+            "Line 1: expected 'click', 'change', 'select', 'close', 'mousemove', 'receive', "
+            "'disconnect', or 'tick' after 'on'",
         ),
     ],
 )

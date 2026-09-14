@@ -77,11 +77,11 @@ the artificial limits and Windows-only dependencies.
 
 | | |
 |---|---|
-| **Active phase** | Phase 16 — Mouse support + grid granularity (complete, unverified on-screen) |
-| **Active task** | None within this phase — engine change (a new `on mousemove` event and read-only `.mouse_x`/`.mouse_y` properties, Leopard's first mouse support of any kind), docs, and tests are done; `pytest` is green (324 tests). `examples/leopard-paint.lep` gained a "Grid Size" button and a live mouse-position readout in the toolbox. Verified headless only — no human has clicked through the actual buttons/dialogs on-screen for Phases 15 or 16 yet. Nothing is committed. |
-| **Last updated** | 2026-08-05 |
+| **Active phase** | Phase 17 — Serial ports, networking, timers (complete, unverified with real hardware) |
+| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (`packaging/leopard-lang_0.6.0-1_all.deb`, VS Code extension 0.2.0). Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
+| **Last updated** | 2026-09-14 |
 | **Blockers** | None |
-| **Next concrete action** | User to run `leopard-paint.lep` on-screen and confirm everything from Phases 15–16 looks/feels right, then decide whether/when to commit. |
+| **Next concrete action** | User to run `examples/nmea_monitor.lep` and `examples/serial_terminal.lep` against real hardware / a real network feed, and report anything that doesn't behave. |
 
 *Phases 0–12 were complete and closed out as of 2026-07-31 (see git history / prior entries in
 this table for that snapshot). Phase 13 (2026-08-03) retired `text window`/`graphics window` as
@@ -137,6 +137,7 @@ LANGUAGES/Leopard/
                                          control's turtle commands, mirrors properties.py's shape
       dialogs.py                     <- notice/confirm/ask/filedialog/colordialog/fontdialog
       sound.py                       <- play_sound/play_music/etc.
+      components.py                  <- serialport/tcpclient/udplistener/timer (Phase 17)
   tests/
     test_lexer.py
     test_parser.py
@@ -766,6 +767,59 @@ real display to click-test).
 
 ---
 
+### Phase 17 — Serial ports, networking, timers (`serialport`, `tcpclient`, `udplistener`, `timer`)
+
+Goal: let a Leopard window program handle NMEA 0183 data (or any line-based protocol) over a serial
+port in both directions, and receive it over Ethernet/Wi-Fi as a TCP client or a UDP listener.
+User's calls, made up front: window programs only; declared objects rather than handle-returning
+functions; report problems as status rather than adding `try`/`catch`; network receive-only.
+
+- [x] Lexer: `\r` and `\t` string escapes (`lexer.py`)
+- [x] Tokens/parser: `SERIALPORT`/`TCPCLIENT`/`UDPLISTENER`/`TIMER` declaration keywords parsed by a
+      new `_component_decl` into a new `ast.ComponentDecl(kind, name, line)` — no caption, no
+      geometry; `RECEIVE`/`DISCONNECT`/`TICK` added to `_EVENT_KEYWORDS`; eight new builtin tokens
+- [x] `builtins_core.py`: `hex`, `from_hex`, `bit_and`, `bit_or`, `bit_xor`, `nmea_checksum`,
+      `nmea_valid` (the last never raises — it exists to vet untrusted received text)
+- [x] `interpreter.py`: `_exec_ComponentDecl` raises "needs a window" in a bare script;
+      `list_serial_ports` added to `_GUI_ONLY_NAMES`
+- [x] New `gui/components.py`: a `LeopardComponent(QObject)` base with its own property/method
+      tables and an `events` map (event name → signal); `_LineComponent` shared line splitting;
+      `SerialPortComponent` (QSerialPort), `TcpClientComponent` (QTcpSocket),
+      `UdpListenerComponent` (QUdpSocket), `TimerComponent` (QTimer); `list_serial_ports()`
+- [x] `gui/properties.py` / `gui/methods.py` delegate to a component's own tables;
+      `gui/events.py` wires `on <event>` to the signal a component names, with clear errors for an
+      event a component doesn't have
+- [x] **Runtime errors inside event handlers no longer abort the process.** Before this phase, any
+      `LeopardRuntimeError` escaping a handler reached PyQt6's slot machinery, which calls
+      `qFatal` — a core dump, and from the IDE, the IDE itself dying. `run_handler` now catches it and
+      calls `LeopardWindow.fail`, which shuts down components, closes the window, and reports:
+      `run_window(on_error=...)` if given (the IDE writes to its console), else stderr when hosted,
+      else re-raised after `app.exec()` so `leopard run` / built executables print it and exit 1.
+      Also applies to `on close`. An error in setup code releases any component opened before it.
+- [x] Closing the window shuts down every component (ports closed, timers stopped) — needed
+      because the IDE outlives a program's window
+- [x] `build.py`: `leopard_lang.gui.components`, `PyQt6.QtNetwork`, `PyQt6.QtSerialPort` hidden imports
+- [x] `packaging/deb/DEBIAN/control`: `python3-pyqt6.qtserialport` dependency (Ubuntu splits
+      QtSerialPort out of `python3-pyqt6`; QtNetwork is inside it)
+- [x] IDE highlighter word list; VS Code grammar (events, component keywords, builtins) and snippets
+- [x] `tests/test_comms.py` (62 tests): helpers, parsing, timer, handler-error behavior, serial over
+      an `os.openpty()` pair (receive incl. split lines, write, unplug → `on disconnect`, open
+      failure, settings, misuse), TCP against a loopback socket (receive, partial final line,
+      remote close, refused, `close()` not firing `on disconnect`), UDP datagrams;
+      `tests/programs/components.lep` parse fixture; lexer escape cases; parser error-message update
+- [x] Examples: `examples/serial_terminal.lep`, `examples/nmea_monitor.lep` — both driven headlessly
+      end to end (serial over a pty, TCP/UDP over loopback) before being documented
+- [x] Docs: `LANGUAGE_SPEC.md` new §14 (sections after it renumbered), §9.12–9.13, events, error
+      handling, reserved words; `LANGUAGE_GUIDE.md` new section; `GRAMMAR.md` status #17, §9, §14,
+      §16, new §17; `examples/README.md`; top-level `README.md`
+- [ ] `[manual]` A real GPS / USB-serial adapter (receive, write, unplug) and a real TCP/UDP NMEA feed
+- [x] Version bump to 0.6.0; rebuilt `.deb` (0.6.0-1) and VS Code `.vsix` (0.2.0)
+
+**Definition of Done:** `pytest` green; both examples work end to end headlessly. **Not yet done:**
+real hardware and real network feeds.
+
+---
+
 ## 5. Testing strategy
 
 - **Phases 0–3** are fully headless — plain `pytest`, runnable in any sandbox, by any agent,
@@ -793,6 +847,32 @@ real display to click-test).
 *(Append-only, newest first. Anything that isn't already captured in GRAMMAR.md's status list but
 affects implementation goes here — file layout calls, library choices, judgment calls made mid-phase.)*
 
+- **2026-09-14** — Phase 17: serial/network components. Design choices (user picked the first
+  three): (1) window programs only — everything rides Qt's event loop, no threads, no new
+  dependency (QtSerialPort/QtNetwork ship with PyQt6); (2) declared objects (`serialport as gps`)
+  rather than `h = serial_open(...)` handles, so properties/methods/events reuse the control
+  machinery; (3) failures the outside world causes are reported (`.open()` → boolean,
+  `.last_error`, `on disconnect`), not raised — no `try`/`catch` was added; (4) network is
+  receive-only by request. Judgment calls made without asking: receive is line-based (NMEA,
+  AIS, device consoles are all line-oriented) with `\r\n`/`\n`/`\r` all terminating and blank
+  lines dropped; bytes decode as Latin-1 so receiving can never raise; the event is `receive`, not
+  `line`, and the data property is `.line` — property names aren't reserved but event names are,
+  and `line` is far too common a variable name to reserve; `tcpclient.open()` blocks up to
+  `.timeout` ms (default 3000) so it can return a boolean like `serialport.open()`, instead of
+  adding an async `on connect`; no `sleep` (would freeze the window — `timer` instead);
+  `udplistener` binds with ShareAddress so another program can listen to the same broadcast;
+  serial defaults are NMEA 0183's 4800 8N1. Found and fixed along the way: a runtime error in *any*
+  event handler (not just the new ones) aborted the whole process via PyQt6's unhandled-slot-
+  exception `qFatal` — see Phase 17's checklist. A harmless Qt-internal warning
+  ("QObject::disconnect: wildcard call disconnects from destroyed signal of
+  QNativeSocketEngine::unnamed") sometimes prints when the example program closes a socket; it
+  couldn't be reproduced in isolation and doesn't affect behavior. Found while testing the built
+  `.deb` against the system PyQt6 (Qt runtime 6.4.2, which the `.deb` runs on, unlike the 6.11 in
+  `.venv`): a vanished serial device raises `ReadError` repeatedly with the port left open, where
+  Qt 6.5+ raises `ResourceError` once — so `ReadError` on an open port is now also treated as the
+  device being gone. Also on that system: a globally installed `pytest-qt` crashes the suite when
+  `test_gui.py` and `test_comms.py` run in one session (pass `-p no:pytestqt`), and two
+  `test_sound.py` tests fail headless — both already true of 0.5.2.
 - **2026-09-06** — Added `leopard check <script.lep>`, a parse-only subcommand
   (`src/leopard_lang/cli.py`). Driven by the VS Code extension in
   `editors/vscode`: an editor needs to answer "does this parse?" without side

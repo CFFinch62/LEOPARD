@@ -60,7 +60,7 @@
 
     "event_handler": {
       "comment": "on <event> <control>:  -- GRAMMAR.md §9",
-      "match": "\\b(on)\\s+(click|change|select|close|mousemove)\\b(?:\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+      "match": "\\b(on)\\s+(click|change|select|close|mousemove|receive|disconnect|tick)\\b(?:\\s+([A-Za-z_][A-Za-z0-9_]*))?",
       "captures": {
         "1": { "name": "keyword.control.event.leopard" },
         "2": { "name": "entity.name.function.event.leopard" },
@@ -114,12 +114,12 @@
 
     "keyword_control_widget": {
       "name": "support.class.control.leopard",
-      "match": "\\b(textbox|textedit|label|button|bmpbutton|listbox|combobox|radiobutton|checkbox|groupbox|graphics|menu|item|checkitem|submenu|separator)\\b"
+      "match": "\\b(textbox|textedit|label|button|bmpbutton|listbox|combobox|radiobutton|checkbox|groupbox|graphics|serialport|tcpclient|udplistener|timer|menu|item|checkitem|submenu|separator)\\b"
     },
 
     "keyword_event": {
       "name": "keyword.control.event.leopard",
-      "match": "\\b(on|click|change|select|close|mousemove)\\b"
+      "match": "\\b(on|click|change|select|close|mousemove|receive|disconnect|tick)\\b"
     },
 
     "keyword_operator_word": {
@@ -140,9 +140,9 @@
     },
 
     "support_builtin": {
-      "comment": "GRAMMAR.md §12 -- the 76 builtin actions, generated from leopard_lang.tokens.KEYWORDS minus every other category.",
+      "comment": "GRAMMAR.md §12 -- the 84 builtin actions, generated from leopard_lang.tokens.KEYWORDS minus every other category.",
       "name": "support.function.builtin.leopard",
-      "match": "\\b(abs|append_file|ascii|ask|beep|ceil|choice|chr|close_window|color_dialog|command_line_args|confirm|contains|cos|date|delete_file|download_file|ends_with|exp|file_exists|floor|font_dialog|get_env|index_of|input|is_list|is_number|is_string|join|left|log|lower|make_dir|max|maximize_window|min|minimize_window|notice|num|open_email|open_file_dialog|open_url|pause_music|pi|play_music|play_sound|print|random|random_int|read_file|remove_at|remove_dir|replace|reverse|right|round|run_program|save_file_dialog|set_cursor|shuffle|sin|sort|split|sqrt|starts_with|stop_music|stop_sound|str|substring|sum|tan|time|trim|type_of|upper|write_file)\\b"
+      "match": "\\b(abs|append_file|ascii|ask|beep|bit_and|bit_or|bit_xor|ceil|choice|chr|close_window|color_dialog|command_line_args|confirm|contains|cos|date|delete_file|download_file|ends_with|exp|file_exists|floor|font_dialog|from_hex|get_env|hex|index_of|input|is_list|is_number|is_string|join|left|list_serial_ports|log|lower|make_dir|max|maximize_window|min|minimize_window|nmea_checksum|nmea_valid|notice|num|open_email|open_file_dialog|open_url|pause_music|pi|play_music|play_sound|print|random|random_int|read_file|remove_at|remove_dir|replace|reverse|right|round|run_program|save_file_dialog|set_cursor|shuffle|sin|sort|split|sqrt|starts_with|stop_music|stop_sound|str|substring|sum|tan|time|trim|type_of|upper|write_file)\\b"
     },
 
     "constant_numeric": {

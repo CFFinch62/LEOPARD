@@ -90,6 +90,16 @@ class TokenType(enum.Enum):
     SELECT = "select"
     CLOSE = "close"
     MOUSEMOVE = "mousemove"
+    RECEIVE = "receive"
+    DISCONNECT = "disconnect"
+    TICK = "tick"
+
+    # Component declaration keywords (GRAMMAR.md §17) — non-visual objects: no caption,
+    # no `at x, y, w, h`
+    SERIALPORT = "serialport"
+    TCPCLIENT = "tcpclient"
+    UDPLISTENER = "udplistener"
+    TIMER = "timer"
 
     # Control declaration keywords (GRAMMAR.md §7)
     TEXTBOX = "textbox"
@@ -214,6 +224,16 @@ class TokenType(enum.Enum):
     IS_STRING = "is_string"
     IS_LIST = "is_list"
     TYPE_OF = "type_of"
+
+    # Hex / bitwise / NMEA 0183 helpers (GRAMMAR.md §17)
+    HEX = "hex"
+    FROM_HEX = "from_hex"
+    BIT_AND = "bit_and"
+    BIT_OR = "bit_or"
+    BIT_XOR = "bit_xor"
+    NMEA_CHECKSUM = "nmea_checksum"
+    NMEA_VALID = "nmea_valid"
+    LIST_SERIAL_PORTS = "list_serial_ports"
 
 
 _NON_KEYWORD_TYPES = {

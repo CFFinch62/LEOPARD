@@ -1,6 +1,6 @@
 # Leopard example programs
 
-Eighteen complete, runnable programs, ordered as a curriculum — each one
+Twenty complete, runnable programs, ordered as a curriculum — each one
 introduces a specific part of the language, building on the ones before it.
 Open any of them in the Leopard IDE and click Run, or from a terminal:
 
@@ -52,6 +52,16 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 | 16 | [`fizzbuzz.lep`](fizzbuzz.lep) | Loops, conditionals, a function, string joining, and a list-backed control, all in one window |
 | 17 | [`todo_capstone.lep`](todo_capstone.lep) | A small todo-list app: controls, events, functions, parallel lists standing in for "records," and saving state to a file on close |
 | 18 | [`leopard-paint.lep`](leopard-paint.lep) | A small paint program: every drawn shape lives in parallel lists, a Log menu saves/loads/replays the picture as plain text using `split()`/`join()` to turn each shape into a delimited line and back. The only example demonstrating `on mousemove`/`.mouse_x`/`.mouse_y` (a live mouse-position readout) — see `turtle_full.lep` (12) for every other turtle/graphics command |
+
+## Part 5 — Serial ports and networking
+
+| # | File | Covers |
+|---|---|---|
+| 19 | [`serial_terminal.lep`](serial_terminal.lep) | Two-way serial: a `serialport` component, `list_serial_ports()`, `.write_line()`, `on receive`/`on disconnect`, building NMEA sentences with `nmea_checksum()`, and a `timer` repeating a send every second |
+| 20 | [`nmea_monitor.lep`](nmea_monitor.lep) | Receiving NMEA 0183 from a serial port, a `tcpclient` or a `udplistener` with the same handler code; checking each sentence with `nmea_valid()`; decoding position, speed and course from RMC sentences; a `timer` as a "no data" watchdog |
+
+Both need a real device or network feed to show anything. On Linux, opening a
+serial port needs membership in the `dialout` group.
 
 Lessons 5 and 17 both demonstrate the same real language limit worth knowing
 up front: lists can replace an item in place (`list[i] = value`) and append

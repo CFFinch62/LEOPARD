@@ -83,7 +83,7 @@ behave — and use **Check for Errors** when you want the Problems panel.
 ```sh
 cd editors/vscode
 npx @vscode/vsce package
-code --install-extension leopard-language-0.1.0.vsix
+code --install-extension leopard-language-0.2.0.vsix
 ```
 
 ## Without the extension

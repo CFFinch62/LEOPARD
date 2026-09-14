@@ -4,7 +4,8 @@
 
 Leopard is a small, beginner-friendly programming language for writing desktop
 GUI programs: windows, controls, menus, turtle graphics, editable text
-windows, and sound. It's a from-scratch, modernized resurrection of
+windows, sound, and serial-port and network communication (two-way serial,
+receive-only TCP and UDP, with helpers for NMEA 0183). It's a from-scratch, modernized resurrection of
 [leopard.bas](original%20-source/leopard.bas), a 2013 Liberty BASIC
 application by **Brandon Watts** — this time a real language, with variables,
 expressions, control flow, functions, and lists, rather than a
@@ -32,7 +33,7 @@ extras so you only install what you need:
 
 ```bash
 pip install -e .              # the language core only — no GUI dependency at all
-pip install -e ".[gui]"       # + PyQt6, needed for window/menu/turtle/sound programs
+pip install -e ".[gui]"       # + PyQt6, needed for window/menu/turtle/sound/serial/network programs
 pip install -e ".[build]"     # + PyInstaller, needed for `leopard build`
 pip install -e ".[dev]"       # + pytest, for running this project's own test suite
 ```

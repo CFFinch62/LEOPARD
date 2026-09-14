@@ -1,0 +1,108 @@
+# Serial terminal - two-way talk over a serial port: everything received is
+# shown, and anything typed is sent. With "Wrap as NMEA" ticked, typed text
+# is sent as a complete NMEA 0183 sentence: "$", the text, "*", and the
+# checksum nmea_checksum() works out - e.g. type  PMTK605  to ask a MediaTek
+# GPS for its firmware version.
+#
+# A timer can also send the same sentence once a second, the way a device
+# broadcasts its data.
+#
+# On Linux your user must be in the "dialout" group to open serial ports.
+
+window "Serial Terminal", 620, 460:
+
+    label "Port:" as portLabel at 10, 13, 40, 20
+    combobox as portCombo at 50, 10, 200, 24
+    button "Refresh" as refreshButton at 255, 10, 70, 24
+    label "Baud:" as baudLabel at 335, 13, 40, 20
+    combobox as baudCombo at 375, 10, 90, 24
+    button "Open" as openButton at 530, 10, 80, 24
+
+    textedit as traffic at 10, 44, 600, 330
+
+    textbox as sendBox at 10, 384, 440, 24
+    button "Send" as sendButton at 460, 384, 70, 24
+    checkbox "Wrap as NMEA" as nmeaCheck at 10, 414, 140, 24
+    checkbox "Repeat every second" as repeatCheck at 160, 414, 180, 24
+    label "Closed" as statusLabel at 350, 418, 260, 20
+
+    serialport as port
+    timer as repeater
+
+    baudCombo.items = ["4800", "9600", "19200", "38400", "57600", "115200"]
+    baudCombo.selected = 1
+    nmeaCheck.checked = true
+    sendButton.enabled = false
+
+    function refresh_ports():
+        portCombo.items = list_serial_ports()
+        if portCombo.items.length > 0:
+            portCombo.selected = 1
+        else:
+            statusLabel.text = "No serial ports found"
+
+    function outgoing():
+        # What Send actually transmits, without the line ending.
+        if nmeaCheck.checked:
+            return "$" & sendBox.text & "*" & nmea_checksum(sendBox.text)
+        return sendBox.text
+
+    function send_now():
+        message = outgoing()
+        if port.write_line(message):
+            traffic.text = traffic.text & ">> " & message & "\n"
+        else:
+            statusLabel.text = "Send failed: " & port.last_error
+
+    refresh_ports()
+
+    on click refreshButton:
+        refresh_ports()
+
+    on click openButton:
+        if port.connected:
+            repeater.stop()
+            port.close()
+            openButton.text = "Open"
+            sendButton.enabled = false
+            statusLabel.text = "Closed"
+        elseif portCombo.selected = 0:
+            statusLabel.text = "Pick a port first"
+        else:
+            port.device = portCombo.items[portCombo.selected]
+            port.baud = num(baudCombo.items[baudCombo.selected])
+            if port.open():
+                openButton.text = "Close"
+                sendButton.enabled = true
+                statusLabel.text = "Open: " & port.device & " at " & str(port.baud)
+            else:
+                statusLabel.text = "Can't open: " & port.last_error
+
+    on change baudCombo:
+        # A serial port's settings can change while it's open.
+        port.baud = num(baudCombo.items[baudCombo.selected])
+
+    on click sendButton:
+        send_now()
+        if repeatCheck.checked:
+            repeater.start()
+
+    on change repeatCheck:
+        if not repeatCheck.checked:
+            repeater.stop()
+
+    on tick repeater:
+        send_now()
+
+    on receive port:
+        mark = ""
+        if starts_with(port.line, "$") or starts_with(port.line, "!"):
+            if not nmea_valid(port.line):
+                mark = "   <-- bad checksum"
+        traffic.text = traffic.text & "<< " & port.line & mark & "\n"
+
+    on disconnect port:
+        repeater.stop()
+        openButton.text = "Open"
+        sendButton.enabled = false
+        statusLabel.text = "Port lost: " & port.last_error

@@ -52,6 +52,9 @@ _BUILTINS_AND_COMMANDS = [
     "ascii", "set_cursor", "close_window", "maximize_window", "minimize_window",
     "play_sound", "stop_sound", "play_music", "stop_music", "pause_music",
     "download_file",
+    # hex / bitwise / NMEA 0183 / serial (§17)
+    "hex", "from_hex", "bit_and", "bit_or", "bit_xor", "nmea_checksum",
+    "nmea_valid", "list_serial_ports",
 ]
 
 
@@ -164,7 +167,11 @@ class LeopardLanguageProvider(LanguageProvider):
             if program.window is not None:
                 from leopard_lang.gui.app_host import run_window
 
-                run_window(program, existing_app=QApplication.instance())
+                run_window(
+                    program,
+                    existing_app=QApplication.instance(),
+                    on_error=lambda exc: terminal.write(f"{exc}\n"),
+                )
             else:
                 stdout = _TerminalStdout(terminal)
                 stdin = _TerminalStdin(terminal)

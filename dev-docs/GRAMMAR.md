@@ -24,6 +24,8 @@ For build status, phase checklists, and where implementation currently stands, s
 15. **Leopard has mouse support** (Phase 16): `on mousemove <graphics-control>:` (§9) fires on every mouse move over a `graphics` control, and `.mouse_x`/`.mouse_y` (§10, read-only) report its last-seen position — the handler reads position back through a property, the same "event fires, state lives on the widget" pattern `on change` already established, rather than the event carrying parameters (nothing in Leopard's event handlers does). The original `leopard.bas` had no mouse support of any kind — this is a from-scratch addition, not a recreation.
 16. **`LANGUAGE_ROADMAP.md`'s stdlib/control-flow gaps are being closed, one category at a time** (in progress): math functions, `random`/`random_int`, a full string toolkit (`upper`/`lower`/`trim`/`contains`/`index_of`/`replace`/`starts_with`/`ends_with`/`substring`/`left`/`right`/`reverse`/`chr`), list functions (`sort`/`remove_at`/`sum`/`shuffle`/`choice`, plus `contains`/`index_of`/`reverse`/`min`/`max` shared with strings/numbers), and three new control-flow forms — `for var in list:` (for-each), `do: ... until condition` (post-test loop), and `switch value: case ...: default: ...` (multi-way branch) — all added below in §5/§9/§12. `../user-docs/LANGUAGE_SPEC.md` is the authoritative, kept-current reference for every builtin's exact signature; this section only records the shape of the decisions. `sign(n)` was the one roadmap item deliberately skipped.
 
+17. **Leopard can talk to serial ports and networks** (Phase 17): four non-visual *components* — `serialport` (send and receive), `tcpclient` and `udplistener` (receive only), and `timer` — declared like controls but with no caption or geometry (`serialport as gps`), used through properties/methods, and driven by three new parameterless events: `on receive` (once per received line, read back via `.line`), `on disconnect`, and `on tick`. Communication failures are *reported* (`.open()` → true/false, `.last_error`) rather than raised, because there's no way to catch an error (§16) and an unplugged cable isn't a program bug. Windows only; no blocking reads and no `sleep`, since either would freeze the window — a `timer` covers "later"/"every so often". See §17.
+
 Everything below builds on those calls. Nothing here is final — flag anything that should change.
 
 ---
@@ -309,6 +311,9 @@ on click btnGreet:
 | `on select` | listbox, combobox | `listbox onclick` (double-click), `combobox onclick` |
 | `on close` | window | `trapclose` |
 | `on mousemove` | graphics | *(new, Phase 16 — original had no mouse support at all)* |
+| `on receive` | serialport, tcpclient, udplistener | *(new, Phase 17 — see §17)* |
+| `on disconnect` | serialport, tcpclient | *(new, Phase 17)* |
+| `on tick` | timer | *(new, Phase 17)* |
 
 `on mousemove canvas1:` fires on every mouse move over that `graphics` control (`setMouseTracking`
 is on, so no button needs to be held); the handler reads the position back via `.mouse_x`/`.mouse_y`
@@ -461,9 +466,9 @@ window "Greeter", 360, 160:
 
 Consolidated list of everything that can't be used as a variable, function, or control name, now that the vocabulary has grown past the point of keeping this in your head:
 
-`window`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`, `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`, `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`, `click`, `change`, `select`, `close`, `mousemove`
+`window`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`, `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`, `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`, `click`, `change`, `select`, `close`, `mousemove`, `receive`, `disconnect`, `tick`
 
-Plus the control-declaration keywords from Section 7 (`textbox`, `textedit`, `label`, `button`, `bmpbutton`, `listbox`, `combobox`, `radiobutton`, `checkbox`, `groupbox`, `graphics`), every turtle-graphics command from Section 10 (`up`, `down`, `home`, `go`, `goto`, `place`, `turn`, `north`, `fill`, `pen`, `size`, `font`, `text`, `backcolor`, `box`, `boxfilled`, `circle`, `circlefilled`, `ellipse`, `ellipsefilled`, `polygon`, `polygonfilled`, `drawbmp`), and every builtin from Section 12 (see `../user-docs/LANGUAGE_SPEC.md` §15 for the full, current, generated-from-source list — it's long enough now that this document doesn't duplicate it name-by-name).
+Plus the component-declaration keywords from Section 17 (`serialport`, `tcpclient`, `udplistener`, `timer`), the control-declaration keywords from Section 7 (`textbox`, `textedit`, `label`, `button`, `bmpbutton`, `listbox`, `combobox`, `radiobutton`, `checkbox`, `groupbox`, `graphics`), every turtle-graphics command from Section 10 (`up`, `down`, `home`, `go`, `goto`, `place`, `turn`, `north`, `fill`, `pen`, `size`, `font`, `text`, `backcolor`, `box`, `boxfilled`, `circle`, `circlefilled`, `ellipse`, `ellipsefilled`, `polygon`, `polygonfilled`, `drawbmp`), and every builtin from Section 12 (see `../user-docs/LANGUAGE_SPEC.md` §16 for the full, current, generated-from-source list — it's long enough now that this document doesn't duplicate it name-by-name).
 
 `text window`, `graphics window`, and `page` are gone from this list (Phase 13): there's only one window kind left, and text areas are just ordinary `textedit` controls with whatever name you choose — `page` is not special anymore. The turtle-graphics command words stay reserved (still not usable as a variable/function/control name), but their only remaining role is as a method name after a dot on a `graphics` control (`canvas1.go(100)`) — see Section 10; they're never valid as bare, receiver-less statements now.
 
@@ -530,3 +535,75 @@ a risky condition first rather than let the error happen and try to handle it af
 `if answer = "":` before doing anything with user-entered text, or `if selected = 0:` before
 indexing a listbox's current selection. `dialogs.lep` and `todo_capstone.lep` in the examples
 folder both follow this pattern throughout.
+
+A runtime error raised inside an event handler follows the same rule (Phase 17): the handler runs
+inside a Qt signal, where an escaping Python exception makes PyQt6 abort the whole process — taking
+the IDE with it when a program runs there. `gui/events.py` catches it and hands it to
+`LeopardWindow.fail`, which shuts down every component, closes the window, and reports the message:
+`leopard run` re-raises it once the event loop ends (so it reaches stderr with a non-zero exit, like
+any other error), and the IDE passes `run_window(on_error=...)` to write it to its console.
+
+---
+
+## 17. Components: serial ports, networking, timers
+
+*(Phase 17. `../user-docs/LANGUAGE_SPEC.md` §14 is the complete property/method reference; this
+section records the shape of the design.)*
+
+```
+window "GPS", 400, 100:
+    label "Waiting..." as fixLabel at 10, 10, 380, 24
+    serialport as gps
+    timer as clock
+
+    gps.device = "/dev/ttyUSB0"
+    if not gps.open():
+        fixLabel.text = gps.last_error
+
+    on receive gps:
+        if nmea_valid(gps.line):
+            fixLabel.text = gps.line
+            gps.write_line("$PXXX,ACK*" & nmea_checksum("PXXX,ACK"))
+
+    on disconnect gps:
+        clock.start()
+
+    on tick clock:
+        if gps.open():
+            clock.stop()
+```
+
+| Keyword | Qt class | Direction | Events |
+|---|---|---|---|
+| `serialport` | `QSerialPort` | send + receive | `receive`, `disconnect` |
+| `tcpclient` | `QTcpSocket` | receive only | `receive`, `disconnect` |
+| `udplistener` | `QUdpSocket` | receive only | `receive` |
+| `timer` | `QTimer` | — | `tick` |
+
+Decisions:
+
+- **Declared objects, not handle-returning functions.** `serialport as gps` mirrors `button "Go" as
+  btn` exactly, so properties, methods and `on ... name:` all reuse the machinery controls already
+  have. The only grammar difference from a control is no caption and no `at x, y, w, h`.
+- **Line-based, event-driven receive.** Every current use (NMEA 0183, AIS, most device consoles) is
+  line-oriented text. `on receive` fires once per line; `\r\n`, `\n` and bare `\r` all terminate one;
+  blank lines are dropped; a 4096-character run with no terminator is delivered anyway so a wrong
+  baud rate can't grow a buffer forever. Bytes decode as Latin-1 (one byte, one character), so
+  receiving can never raise.
+- **Parameterless events, state on the object** — the `on mousemove` + `.mouse_x` pattern (§9):
+  `.line`, `.sender`, `.last_error`.
+- **Report, don't raise, for anything the outside world causes** (device missing, host unreachable,
+  cable pulled): `.open()`/`.write()` return booleans, `.last_error` explains, `on disconnect` fires.
+  Program mistakes (a string for `.baud`, an unknown property) still raise.
+- **`tcpclient.open()` blocks** for up to `.timeout` ms (default 3000) so it can return true/false
+  like `serialport.open()` does. The alternative — an asynchronous `on connect` event — would be one
+  more event and one more concept for a beginner, for a wait that's normally instant on a LAN.
+- **Network is receive-only** (by request): `tcpclient`/`udplistener` have no `write`. `serialport`
+  is fully bidirectional.
+- **No `sleep`, no blocking `read_line`.** Components are window-only, and either would freeze the
+  window; a `timer` is the way to act later or periodically.
+- **Closing the window shuts every component down** (ports released, timers stopped), which matters
+  when the IDE hosts the program and outlives its window.
+- **Helpers** (§12 builtins, no GUI needed): `hex`/`from_hex`, `bit_and`/`bit_or`/`bit_xor`,
+  `nmea_checksum`, `nmea_valid` (never raises — it's meant for untrusted received text). String
+  literals gained `\r` and `\t` escapes. `list_serial_ports()` is GUI-only.

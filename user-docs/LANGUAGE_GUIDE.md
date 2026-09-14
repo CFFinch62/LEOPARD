@@ -395,6 +395,9 @@ on click btnGreet:
 | `on select` | a listbox or combobox selection changing |
 | `on close` | the window closing (no control name needed) |
 | `on mousemove` | the mouse moving over a `graphics` control — read where via `.mouse_x`/`.mouse_y` |
+| `on receive` | a line arriving on a `serialport`, `tcpclient`, or `udplistener` — read it via `.line` |
+| `on disconnect` | a `serialport` or `tcpclient` connection being lost |
+| `on tick` | a `timer` going off |
 
 Every event handler in a window shares one scope with the window's own setup code
 and with each other — see [Variables and types](#variables-and-types) above for
@@ -529,6 +532,84 @@ stop_music()
 
 ---
 
+## Serial ports, networking and timers
+
+Leopard can talk to hardware over a serial port, and listen to data coming over
+a network — for example NMEA 0183 sentences from a GPS, or from a boat's Wi-Fi
+multiplexer. These are **components**: you declare them like controls, but they
+don't appear in the window, so there's no caption and no `at x, y, w, h`.
+
+```
+window "GPS", 400, 100:
+    label "Waiting for a fix..." as fixLabel at 10, 10, 380, 24
+    serialport as gps
+
+    gps.device = "/dev/ttyUSB0"      # "COM3" on Windows
+    gps.baud = 4800
+    if not gps.open():
+        fixLabel.text = "Can't open the GPS: " & gps.last_error
+
+    on receive gps:
+        if nmea_valid(gps.line) and starts_with(gps.line, "$GPRMC"):
+            fields = split(gps.line, ",")
+            fixLabel.text = "Lat " & fields[4] & " " & fields[5] & ", Lon " & fields[6] & " " & fields[7]
+
+    on disconnect gps:
+        fixLabel.text = "The GPS was unplugged"
+```
+
+Three things to notice:
+
+- **You never wait for data.** `on receive` runs by itself each time a whole
+  line arrives, and `gps.line` is that line. The window keeps working in between.
+- **Opening can fail without stopping your program.** A GPS that isn't plugged in
+  isn't a bug, so `.open()` just gives back `true` or `false`, and `.last_error`
+  says why. Always check it.
+- **Check received data before you trust it.** `nmea_valid(sentence)` tells you
+  whether a sentence's checksum is right, and it never causes an error, however
+  garbled the text is.
+
+The other components work the same way:
+
+| Component | Use it for | Set up with |
+|---|---|---|
+| `serialport` | a GPS, AIS receiver, or any device on a serial/USB-serial port — you can send as well as receive, with `.write(text)` or `.write_line(text)` | `.device`, `.baud` (plus `.parity`, `.databits`, `.stopbits`, `.flowcontrol` if the device needs them) |
+| `tcpclient` | receiving from a TCP server, e.g. a multiplexer at `192.168.1.10` port `10110` | `.host`, `.port` |
+| `udplistener` | receiving UDP broadcasts on your network | `.port` |
+| `timer` | doing something every so often | `.interval` (milliseconds), then `.start()` / `.stop()` |
+
+To send a well-formed NMEA sentence, let `nmea_checksum` work out the checksum:
+
+```
+body = "PMTK605"
+gps.write_line("$" & body & "*" & nmea_checksum(body))    # sends $PMTK605*31
+```
+
+A `timer` is also the way to do anything "later" — for example, to retry a
+network connection every five seconds:
+
+```
+timer as retry
+retry.interval = 5000
+
+on disconnect feed:
+    retry.start()
+
+on tick retry:
+    if feed.open():
+        retry.stop()
+```
+
+`list_serial_ports()` gives you the names of the serial ports plugged in right
+now, which is handy to fill a combobox with. On Linux you need permission to use
+serial ports — usually by adding yourself to the `dialout` group.
+
+`examples/nmea_monitor.lep` (serial, TCP or UDP, decoding position and speed) and
+`examples/serial_terminal.lep` (sending and receiving) are complete programs to
+start from. `LANGUAGE_SPEC.md` §14 lists every property and method.
+
+---
+
 ## Builtin functions, quick reference
 
 Beyond the operators and control flow above, Leopard ships a set of builtin
@@ -587,6 +668,12 @@ functions for everything from type conversion to file I/O:
 | `run_program(command)` | run a shell command |
 | `download_file(url, path)` | download a URL to a file |
 | `close_window()` / `maximize_window()` / `minimize_window()` | control the current window |
+| `hex(n)` / `hex(n, digits)` | a number in hexadecimal, e.g. `hex(10, 2)` → `"0A"` |
+| `from_hex(text)` | a hexadecimal string back to a number |
+| `bit_and(a, b)` / `bit_or(a, b)` / `bit_xor(a, b)` | bitwise operations on whole numbers |
+| `nmea_checksum(sentence)` | the two-digit hex checksum of an NMEA 0183 sentence |
+| `nmea_valid(sentence)` → boolean | whether a received NMEA sentence's checksum is correct; never errors |
+| `list_serial_ports()` → list | the serial ports plugged in right now |
 
 ---
 
@@ -611,7 +698,8 @@ Errors come in two flavors, both reported the same way — `Line N: message`:
 Where the message shows up depends on how you're running the program: `leopard run`
 prints it to the terminal and exits with an error status; the IDE writes it to the
 console pane; a `leopard build`-compiled program behaves like `leopard run`, since
-it's running the same code.
+it's running the same code. An error inside an event handler (`on click`,
+`on receive`, and so on) is reported the same way, and closes the window.
 
 Because there's no way to recover once something goes wrong, the normal style in
 Leopard is to check for a risky condition *before* it happens rather than let the
@@ -661,7 +749,7 @@ with one click: the **Build** toolbar button.
 
 - `LANGUAGE_SPEC.md` — the complete, precise language spec (every operator, every
   keyword, every builtin, with the exact rules).
-- **[Example curriculum](../examples/)** — sixteen complete programs, one for
+- **[Example curriculum](../examples/)** — twenty complete programs, one for
   each major area covered above.
 - `IDE_GUIDE.md` — a full tour of the Leopard IDE itself, if you'd rather
   write in that than a plain text editor.

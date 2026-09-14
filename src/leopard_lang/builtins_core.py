@@ -423,6 +423,96 @@ def leo_choice(items: list) -> object:
     return random.choice(items)
 
 
+# -- hex, bitwise, NMEA 0183 (GRAMMAR.md §17) --------------------------------
+
+
+def leo_hex(n: float | int, digits: float | int | None = None) -> str:
+    n = _require_whole_number(n, "hex")
+    if n < 0:
+        raise ValueError("hex() needs a number that isn't negative")
+    text = format(n, "X")
+    if digits is None:
+        return text
+    digits = _require_whole_number(digits, "hex", "digits value")
+    if digits < 0:
+        raise ValueError("hex()'s digits value can't be negative")
+    return text.rjust(digits, "0")
+
+
+def leo_from_hex(text: str) -> int:
+    if not isinstance(text, str):
+        raise TypeError(f"from_hex() needs a string, not {describe_type(text)}")
+    stripped = text.strip()
+    if stripped == "" or any(c not in "0123456789abcdefABCDEF" for c in stripped):
+        raise ValueError(f"'{text}' is not a hex number")
+    return int(stripped, 16)
+
+
+def _bitwise(fname: str, a: object, b: object) -> tuple[int, int]:
+    a = _require_whole_number(a, fname)
+    b = _require_whole_number(b, fname)
+    if a < 0 or b < 0:
+        raise ValueError(f"{fname}() needs numbers that aren't negative")
+    return a, b
+
+
+def leo_bit_and(a: float | int, b: float | int) -> int:
+    a, b = _bitwise("bit_and", a, b)
+    return a & b
+
+
+def leo_bit_or(a: float | int, b: float | int) -> int:
+    a, b = _bitwise("bit_or", a, b)
+    return a | b
+
+
+def leo_bit_xor(a: float | int, b: float | int) -> int:
+    a, b = _bitwise("bit_xor", a, b)
+    return a ^ b
+
+
+def _nmea_body(sentence: str) -> str:
+    """The part of a sentence the checksum covers: after a leading `$`/`!`, before any `*`."""
+    body = sentence.strip()
+    if body[:1] in ("$", "!"):
+        body = body[1:]
+    star = body.find("*")
+    return body if star < 0 else body[:star]
+
+
+def _xor_checksum(body: str) -> int:
+    checksum = 0
+    for ch in body:
+        checksum ^= ord(ch)
+    return checksum & 0xFF
+
+
+def leo_nmea_checksum(sentence: str) -> str:
+    if not isinstance(sentence, str):
+        raise TypeError(f"nmea_checksum() needs a string, not {describe_type(sentence)}")
+    return format(_xor_checksum(_nmea_body(sentence)), "02X")
+
+
+def leo_nmea_valid(sentence: str) -> bool:
+    """True only for a `$`/`!` sentence carrying a `*hh` checksum that matches.
+
+    Never raises on malformed text — received data is exactly where garbage shows up,
+    and Leopard has no way to catch an error (GRAMMAR.md §16).
+    """
+    if not isinstance(sentence, str):
+        raise TypeError(f"nmea_valid() needs a string, not {describe_type(sentence)}")
+    text = sentence.strip()
+    if text[:1] not in ("$", "!"):
+        return False
+    star = text.find("*")
+    if star < 0 or len(text) - star - 1 != 2:
+        return False
+    given = text[star + 1 :]
+    if any(c not in "0123456789abcdefABCDEF" for c in given):
+        return False
+    return _xor_checksum(text[1:star]) == int(given, 16)
+
+
 # Bare-identifier constants (not called with parens), seeded into the interpreter's
 # global scope at startup — see Interpreter.__init__.
 CONSTANTS = {
@@ -480,4 +570,11 @@ BUILTINS = {
     "substring": leo_substring,
     "left": leo_left,
     "right": leo_right,
+    "hex": leo_hex,
+    "from_hex": leo_from_hex,
+    "bit_and": leo_bit_and,
+    "bit_or": leo_bit_or,
+    "bit_xor": leo_bit_xor,
+    "nmea_checksum": leo_nmea_checksum,
+    "nmea_valid": leo_nmea_valid,
 }

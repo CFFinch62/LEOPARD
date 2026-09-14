@@ -55,6 +55,15 @@ class ControlDecl(Stmt):
     line: int
 
 
+@dataclass
+class ComponentDecl(Stmt):
+    """A non-visual component (GRAMMAR.md §17): `serialport as gps`, `timer as clock`."""
+
+    kind: str  # "serialport" | "tcpclient" | "udplistener" | "timer"
+    name: str
+    line: int
+
+
 # ---------------------------------------------------------------------------
 # Menus (GRAMMAR.md §8)
 # ---------------------------------------------------------------------------
@@ -104,7 +113,7 @@ class MenuDecl(Stmt):
 
 @dataclass
 class EventHandler(Stmt):
-    event: str  # "click" | "change" | "select" | "close" | "mousemove"
+    event: str  # "click" | "change" | "select" | "close" | "mousemove" | "receive" | "disconnect" | "tick"
     target: Optional[str]  # None for window-level `on close:`
     body: list[Stmt]
     line: int

@@ -26,7 +26,8 @@ _SINGLE_CHAR_OPERATORS = {
     ".": TokenType.DOT,
 }
 
-_ESCAPES = {"n": "\n", '"': '"', "\\": "\\"}
+# `\r` and `\t` (Phase 17): NMEA 0183 and most serial protocols end a line with "\r\n".
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
 
 
 class _LineScanner:

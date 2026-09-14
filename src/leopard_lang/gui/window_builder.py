@@ -8,6 +8,8 @@ detail rather than a public API concern.
 
 from __future__ import annotations
 
+from typing import Callable, Optional
+
 from PyQt6.QtGui import QCloseEvent, QIcon
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -28,18 +30,49 @@ from ..errors import LeopardRuntimeError, describe_type
 from ..interpreter import Interpreter
 from . import events as gui_events
 from . import menus as gui_menus
+from .components import LeopardComponent, build_component
 from .turtle_canvas import TurtleCanvas
 
 
 class LeopardWindow(QWidget):
     """Absolute-positioned top-level container (controls use `at x, y, w, h`, not
-    a layout manager — matches the original BASIC's positioning style)."""
+    a layout manager — matches the original BASIC's positioning style).
+
+    Closing the window ends the program, so it also shuts down every component
+    (components.py): serial ports are released and timers stop, rather than living on
+    inside a host process like the IDE after the program's window is gone.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        # The runtime error that stopped the program from inside an event handler, if any.
+        self.leo_error: Optional[LeopardRuntimeError] = None
+        # Where `fail` reports that error; None leaves it to `run_window`'s caller.
+        self.leo_error_reporter: Optional[Callable[[LeopardRuntimeError], None]] = None
+
+    def fail(self, error: LeopardRuntimeError) -> None:
+        """Stop the program on a runtime error raised inside an event handler."""
+        if self.leo_error is not None:
+            return
+        self.leo_error = error
+        self.shutdown_components()
+        if self.leo_error_reporter is not None:
+            self.leo_error_reporter(error)
+        self.close()
+
+    def shutdown_components(self) -> None:
+        for component in self.findChildren(LeopardComponent):
+            component.shutdown()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt's naming)
         on_close = getattr(self, "_leo_on_close", None)
-        if on_close is not None:
+        if on_close is not None and self.leo_error is None:
             stmt, interpreter, env = on_close
-            interpreter._exec_block(stmt.body, env)
+            try:
+                interpreter._exec_block(stmt.body, env)
+            except LeopardRuntimeError as exc:
+                self.fail(exc)
+        self.shutdown_components()
         event.accept()
 
 
@@ -130,10 +163,12 @@ def build_window_body(
             continue  # hoisted / already built above
         if isinstance(stmt, ast.ControlDecl):
             build_control(stmt, interpreter, env, container, y_offset=y_offset)
+        elif isinstance(stmt, ast.ComponentDecl):
+            env.set(stmt.name, build_component(stmt.kind, container))
         elif isinstance(stmt, ast.EventHandler):
             if stmt.event == "close":
                 container._leo_on_close = (stmt, interpreter, env)
             else:
-                gui_events.wire_event_handler(stmt, interpreter, env)
+                gui_events.wire_event_handler(stmt, interpreter, env, container)
         else:
             interpreter._exec(stmt, env)

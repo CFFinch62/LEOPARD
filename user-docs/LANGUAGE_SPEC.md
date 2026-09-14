@@ -2,8 +2,8 @@
 
 # The Leopard Language — Complete Specification
 
-**Version covered:** 0.4.0 (matches `src/leopard_lang`, verified against source — not just
-`../dev-docs/GRAMMAR.md`/`LANGUAGE_GUIDE.md` — as of 2026-08-06).
+**Version covered:** 0.6.0 (matches `src/leopard_lang`, verified against source — not just
+`../dev-docs/GRAMMAR.md`/`LANGUAGE_GUIDE.md` — as of 2026-09-14).
 
 This is the single reference for *everything* Leopard can do: every operator, every statement
 form, every control/property/event, and — the point of this document — every built-in function,
@@ -37,9 +37,10 @@ the interpreter, lexer, parser, and GUI runtime source directly, not by trusting
 11. [Menus](#11-menus)
 12. [Events](#12-events)
 13. [Turtle graphics (`graphics` control)](#13-turtle-graphics-graphics-control)
-14. [Error handling](#14-error-handling)
-15. [Reserved words](#15-reserved-words)
-16. [Command-line interface](#16-command-line-interface)
+14. [Components — serial ports, networking, timers](#14-components--serial-ports-networking-timers)
+15. [Error handling](#15-error-handling)
+16. [Reserved words](#16-reserved-words)
+17. [Command-line interface](#17-command-line-interface)
 
 ---
 
@@ -48,7 +49,7 @@ the interpreter, lexer, parser, and GUI runtime source directly, not by trusting
 | Thing | Rule |
 |---|---|
 | Comments | `# to end of line` |
-| Strings | double-quoted only: `"hello"` |
+| Strings | double-quoted only: `"hello"`. Escapes: `\n` newline, `\r` carriage return, `\t` tab, `\"` quote, `\\` backslash |
 | Numbers | `42`, `3.14` — one numeric type, int/float handled transparently |
 | Booleans | `true`, `false` (lowercase) |
 | Identifiers | letters, digits, `_`; case-sensitive |
@@ -335,7 +336,7 @@ from a bare script (no window) raises `'name' needs a window (not available yet)
 | `is_number` / `is_string` / `is_list` | `is_number(value)` etc. | boolean | type checks — never error, work on any value |
 | `type_of` | `type_of(value)` | string | `"number"`, `"string"`, `"boolean"`, `"list"`, or `"nothing"` (a function call that fell off the end without a `return`) |
 
-With no `try`/`catch` (§14), these are the only defensive tool a program has against a type error —
+With no `try`/`catch` (§15), these are the only defensive tool a program has against a type error —
 check first, since there's no catching the error after the fact:
 
 ```
@@ -415,7 +416,7 @@ coinflip = random() < 0.5
 | `print` | `print(value)` | nothing | writes a number, string, or `true`/`false` to stdout, with a trailing newline. Errors on lists. |
 | `input` | `input()` / `input(prompt)` | string | reads one line from stdin (trailing newline stripped); if given, `prompt` is written to stdout first with no trailing newline. Errors if there's no more input to read (stdin at EOF). Leopard's `try`/`catch`-free way of reading a line back — the bare-script counterpart to `ask()` (§9.9), which needs a window. |
 | `get_env` | `get_env(name)` | string | the OS environment variable `name`, or `""` if it isn't set — same "empty string means absent" convention as a cancelled `ask()`/dialog |
-| `command_line_args` | `command_line_args()` | list of strings | extra arguments passed after the script's own filename on `leopard run script.lep arg1 arg2` (§16), or after a `leopard build`-compiled executable's own name; `[]` if none were given. Only meaningful for a bare (no-window) program — a windowed program's `command_line_args()` is always `[]`. |
+| `command_line_args` | `command_line_args()` | list of strings | extra arguments passed after the script's own filename on `leopard run script.lep arg1 arg2` (§17), or after a `leopard build`-compiled executable's own name; `[]` if none were given. Only meaningful for a bare (no-window) program — a windowed program's `command_line_args()` is always `[]`. |
 
 ### 9.6 Date & time
 
@@ -478,7 +479,27 @@ coinflip = random() < 0.5
 | `stop_music` | `stop_music()` | nothing | |
 | `pause_music` | `pause_music()` | nothing | |
 
-### 9.12 Reserved but **not implemented**
+### 9.12 Hex, bitwise & NMEA 0183
+
+| Function | Signature | Returns | Notes |
+|---|---|---|---|
+| `hex` | `hex(n)` / `hex(n, digits)` | string | `n` in uppercase hexadecimal (`hex(255)` → `"FF"`); `digits` pads with leading zeros (`hex(10, 2)` → `"0A"`). `n` must be a whole number that isn't negative. |
+| `from_hex` | `from_hex(text)` | number | the inverse of `hex` — `from_hex("ff")` → `255`. Either case; surrounding spaces ignored. Errors on anything that isn't hex digits (no `0x` prefix). |
+| `bit_and` | `bit_and(a, b)` | number | bitwise AND of two whole numbers that aren't negative |
+| `bit_or` | `bit_or(a, b)` | number | bitwise OR |
+| `bit_xor` | `bit_xor(a, b)` | number | bitwise exclusive OR |
+| `nmea_checksum` | `nmea_checksum(sentence)` | string | the two-digit uppercase hex checksum of an NMEA 0183 sentence: the XOR of every character between the leading `$`/`!` and the `*`. Either may be present or not — `nmea_checksum("GPGGA,1")` and `nmea_checksum("$GPGGA,1*00")` give the same answer. |
+| `nmea_valid` | `nmea_valid(sentence)` | boolean | `true` only for a sentence that starts with `$` or `!`, ends with `*` and two hex digits (trailing `\r\n` ignored), and whose checksum matches. **Never errors**, whatever the text — check received data with this before splitting it up. |
+
+Building a sentence to send: `"$" & body & "*" & nmea_checksum(body)`.
+
+### 9.13 Serial ports — **GUI only**
+
+| Function | Signature | Returns | Notes |
+|---|---|---|---|
+| `list_serial_ports` | `list_serial_ports()` | list of strings | the serial ports present right now, sorted — device paths such as `"/dev/ttyUSB0"` on Linux/macOS, names such as `"COM3"` on Windows. Ready to assign to a `serialport`'s `.device` (§14). |
+
+### 9.14 Reserved but **not implemented**
 
 | Word | Documented signature (per `../dev-docs/GRAMMAR.md`) | Actual behavior |
 |---|---|---|
@@ -508,6 +529,9 @@ workspace below the menu bar, if any):
 | `checkbox` | checkbox | yes |
 | `groupbox` | labeled grouping box | yes |
 | `graphics` | turtle-graphics canvas (see [§13](#13-turtle-graphics-graphics-control)) | no |
+
+Serial ports, network connections and timers are declared the same way but have no position or
+size — see [§14](#14-components--serial-ports-networking-timers).
 
 ```
 textbox as nameBox at 10, 10, 200, 24
@@ -594,9 +618,15 @@ window "Editor", 500, 400:
 | `on select` | listbox, combobox (selection changed) |
 | `on close` | the window (no control name — `on close:`) |
 | `on mousemove` | a `graphics` control — fires on every mouse move over it; read position via `.mouse_x`/`.mouse_y`, not as a handler parameter |
+| `on receive` | `serialport`, `tcpclient`, `udplistener` — fires once per received line; read it via `.line` (§14) |
+| `on disconnect` | `serialport`, `tcpclient` — the connection was lost (not fired by your own `.close()`) (§14) |
+| `on tick` | `timer` — fires every `.interval` milliseconds while started (§14) |
 
 All event handlers in a window, plus the window's own setup code, share one scope — see
 [§3](#3-types--variables).
+
+A runtime error inside a handler stops the program the same way any other error does (§15): the
+message is reported, the window closes, and no further events run.
 
 ---
 
@@ -651,7 +681,159 @@ vocabulary; every other command here is a direct carry-over in name and meaning.
 
 ---
 
-## 14. Error handling
+## 14. Components — serial ports, networking, timers
+
+A **component** is declared like a control, but it has nothing to draw, so it takes no caption and
+no `at x, y, w, h`:
+
+```
+serialport as gps
+tcpclient as feed
+udplistener as net
+timer as clock
+```
+
+| Keyword | What it is | Direction |
+|---|---|---|
+| `serialport` | a serial port (RS-232, RS-422 via adapter, USB-serial) | send and receive |
+| `tcpclient` | a TCP connection to a server, e.g. a Wi-Fi/Ethernet NMEA multiplexer | receive only |
+| `udplistener` | listens for UDP datagrams on a port, including broadcasts | receive only |
+| `timer` | fires `on tick` at a regular interval | — |
+
+Components need a window. Like controls, they're used through properties, methods and events, and
+they must be declared before an `on` handler names them. Closing the window closes every port and
+connection and stops every timer.
+
+### Receiving is line-based and event-driven
+
+`on receive name:` runs **once per line** received, and `name.line` is that line, with its line
+ending removed. Any of `\r\n`, `\n` or a lone `\r` ends a line; blank lines are skipped. Data that
+arrives in pieces is joined up first, so a handler always sees whole lines. Nothing ever waits for
+data: the window stays responsive, and other events keep running between lines.
+
+Bytes are read as Latin-1, so every byte from 0 to 255 becomes exactly one character (`ascii()`
+gives the byte's value back) and nothing received can cause an error. A run of more than 4096
+characters with no line ending is delivered as a line by itself.
+
+### Problems are reported, not raised
+
+A missing device or an unreachable host isn't a bug in the program, and Leopard can't catch errors
+(§15). So `.open()` returns `true`/`false`, `.write()` returns `true`/`false`, `.last_error` says
+what went wrong, and a lost connection fires `on disconnect`. Mistakes in the program itself (a
+string assigned to `.baud`, an unknown property) are still ordinary runtime errors.
+
+```
+if not gps.open():
+    statusLabel.text = "Can't open " & gps.device & ": " & gps.last_error
+```
+
+### `serialport`
+
+| Property | Type | Default | Notes |
+|---|---|---|---|
+| `.device` | string | `""` | e.g. `"/dev/ttyUSB0"`, `"COM3"` — see `list_serial_ports()` (§9.13). Can't change while open. |
+| `.baud` | number | `4800` | any positive whole number; NMEA 0183 is 4800, AIS is 38400 |
+| `.databits` | number | `8` | 5–8 |
+| `.parity` | string | `"none"` | `"none"`, `"even"`, `"odd"`, `"mark"`, `"space"` |
+| `.stopbits` | number | `1` | `1` or `2` |
+| `.flowcontrol` | string | `"none"` | `"none"`, `"hardware"` (RTS/CTS), `"software"` (XON/XOFF) |
+| `.connected` | boolean | | **read-only** — `true` while open |
+| `.line` | string | `""` | **read-only** — the line `on receive` is running for |
+| `.last_error` | string | `""` | **read-only** — why the last `open`/`write` failed, or why the port was lost |
+
+The defaults are NMEA 0183's standard settings. `.baud`, `.databits`, `.parity`, `.stopbits` and
+`.flowcontrol` can be changed while the port is open.
+
+| Method | Returns | Notes |
+|---|---|---|
+| `.open()` | boolean | opens `.device` for reading and writing; `true` if already open |
+| `.close()` | nothing | sends anything still waiting to go out, then closes |
+| `.write(text)` | boolean | sends `text` exactly as given; `false` if the port isn't open. Characters must have codes 0–255. |
+| `.write_line(text)` | boolean | `write(text & "\r\n")` — the line ending NMEA 0183 requires |
+
+Events: `on receive`, and `on disconnect` when the device goes away (a USB adapter unplugged).
+
+On Linux, opening a serial port needs permission — usually membership in the `dialout` group.
+
+### `tcpclient` (receive only)
+
+| Property | Type | Default | Notes |
+|---|---|---|---|
+| `.host` | string | `""` | a name or IP address, e.g. `"192.168.1.10"` |
+| `.port` | number | | 1–65535; NMEA over TCP is conventionally `10110` |
+| `.timeout` | number | `3000` | how long `.open()` waits for the connection, in milliseconds |
+| `.connected` | boolean | | **read-only** |
+| `.line` | string | `""` | **read-only** |
+| `.last_error` | string | `""` | **read-only** |
+
+| Method | Returns | Notes |
+|---|---|---|
+| `.open()` | boolean | connects to `.host`/`.port`, waiting up to `.timeout` ms; `true` if already connected. **The window doesn't respond while it waits.** |
+| `.close()` | nothing | disconnects, without firing `on disconnect` |
+
+Events: `on receive`, and `on disconnect` when the server closes the connection or the network
+drops. An unfinished last line is delivered before `on disconnect` runs. To reconnect
+automatically, try `.open()` again from a `timer`.
+
+### `udplistener` (receive only)
+
+| Property | Type | Default | Notes |
+|---|---|---|---|
+| `.port` | number | | 1–65535. Can't change while listening. |
+| `.connected` | boolean | | **read-only** — `true` while listening |
+| `.line` | string | `""` | **read-only** |
+| `.sender` | string | `""` | **read-only** — IP address of whoever sent `.line` |
+| `.last_error` | string | `""` | **read-only** |
+
+| Method | Returns | Notes |
+|---|---|---|
+| `.open()` | boolean | starts listening on `.port`, on every network interface; `true` if already listening |
+| `.close()` | nothing | stops listening |
+
+Events: `on receive` only; UDP has no connection to lose. Every datagram stands alone, so a final
+line without a line ending is still complete. Other programs on the same computer can listen to
+the same port at the same time.
+
+### `timer`
+
+| Property | Type | Default | Notes |
+|---|---|---|---|
+| `.interval` | number | `1000` | milliseconds between ticks, at least `1`; takes effect immediately |
+| `.running` | boolean | | **read-only** |
+
+| Method | Returns | Notes |
+|---|---|---|
+| `.start()` | nothing | starts ticking (or restarts the wait if already running) |
+| `.stop()` | nothing | |
+
+Events: `on tick`. A timer is also how a program does something "later" or "every so often" —
+there's no `sleep`, which would freeze the window.
+
+### Example
+
+```
+window "GPS", 400, 120:
+    label "Waiting..." as fixLabel at 10, 10, 380, 24
+    serialport as gps
+
+    gps.device = "/dev/ttyUSB0"
+    if not gps.open():
+        fixLabel.text = "Can't open: " & gps.last_error
+
+    on receive gps:
+        if nmea_valid(gps.line) and starts_with(gps.line, "$GPRMC"):
+            fields = split(gps.line, ",")
+            fixLabel.text = "Lat " & fields[4] & fields[5] & "  Lon " & fields[6] & fields[7]
+
+    on disconnect gps:
+        fixLabel.text = "GPS unplugged"
+```
+
+`examples/nmea_monitor.lep` and `examples/serial_terminal.lep` are complete programs.
+
+---
+
+## 15. Error handling
 
 **There is no `try`/`catch`/`on error` construct, and no way to write one.** Every error stops the
 program immediately at the exact statement that caused it — nothing after it runs, and whatever ran
@@ -672,6 +854,9 @@ Two categories, one message format: `Line N: message`.
 | Leopard IDE's Run button | the terminal/console pane |
 | a `leopard build`-compiled executable | stderr, same pipeline as `leopard run` |
 
+This includes errors raised inside an event handler: the message is reported the same way, the
+window closes, and every component (§14) is shut down.
+
 Because nothing can be caught, idiomatic Leopard checks a risky condition *before* acting on it
 (`if answer = "":` before using typed-in text; `if selected = 0:` before indexing a listbox
 selection; `is_number(value)`/`is_string(value)` (§9.1) before a type-sensitive operation) rather
@@ -679,17 +864,19 @@ than letting the error happen.
 
 ---
 
-## 15. Reserved words
+## 16. Reserved words
 
 Every one of these is off-limits as a variable, function, or control name.
 
 **Core keywords:** `window`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`,
 `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`,
 `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`,
-`click`, `change`, `select`, `close`, `mousemove`, `text`
+`click`, `change`, `select`, `close`, `mousemove`, `receive`, `disconnect`, `tick`, `text`
 
 **Control-declaration keywords:** `textbox`, `textedit`, `label`, `button`, `bmpbutton`, `listbox`,
 `combobox`, `radiobutton`, `checkbox`, `groupbox`, `graphics`
+
+**Component-declaration keywords:** `serialport`, `tcpclient`, `udplistener`, `timer`
 
 **Turtle-graphics command words** (only meaningful after a dot on a `graphics` control — never
 valid bare): `up`, `down`, `home`, `go`, `goto`, `place`, `turn`, `north`, `fill`, `pen`, `size`,
@@ -705,14 +892,15 @@ valid bare): `up`, `down`, `home`, `go`, `goto`, `place`, `turn`, `north`, `fill
 `floor`, `ceil`, `min`, `max`, `sin`, `cos`, `tan`, `log`, `exp`, `pi`, `random`, `random_int`,
 `chr`, `upper`, `lower`, `trim`, `contains`, `index_of`, `reverse`, `replace`, `starts_with`,
 `ends_with`, `substring`, `left`, `right`, `sort`, `remove_at`, `sum`, `shuffle`, `choice`,
-`input`, `get_env`, `command_line_args`, `is_number`, `is_string`, `is_list`, `type_of`
+`input`, `get_env`, `command_line_args`, `is_number`, `is_string`, `is_list`, `type_of`, `hex`,
+`from_hex`, `bit_and`, `bit_or`, `bit_xor`, `nmea_checksum`, `nmea_valid`, `list_serial_ports`
 
 `window` also doubles as an implicit identifier inside a `window` block, referring to the window
 itself (`window.title = "..."`).
 
 ---
 
-## 16. Command-line interface
+## 17. Command-line interface
 
 ```bash
 leopard run script.lep                  # run a program
@@ -737,6 +925,6 @@ a program with a `window` block needs the `gui` extra (`pip install -e '.[gui]'`
 This spec was built by reading, not by trusting prior docs: `lexer.py`, `tokens.py`, `parser.py`,
 `ast_nodes.py`, `interpreter.py`, `environment.py`, `errors.py`, `builtins_core.py`,
 `builtins_files.py`, `cli.py`, `build.py`, and every file under `gui/` (`app_host.py`, `dialogs.py`,
-`events.py`, `menus.py`, `methods.py`, `properties.py`, `sound.py`, `turtle_canvas.py`,
-`window_builder.py`), cross-referenced against `../dev-docs/GRAMMAR.md`, `LANGUAGE_GUIDE.md`, and
-`../dev-docs/IMPLEMENTATION_PLAN.md`'s phase log (through Phase 16, v0.4.0).
+`components.py`, `events.py`, `menus.py`, `methods.py`, `properties.py`, `sound.py`,
+`turtle_canvas.py`, `window_builder.py`), cross-referenced against `../dev-docs/GRAMMAR.md`, `LANGUAGE_GUIDE.md`, and
+`../dev-docs/IMPLEMENTATION_PLAN.md`'s phase log (through Phase 17, v0.6.0).
