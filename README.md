@@ -21,6 +21,42 @@ pip install -e ".[gui]"
 leopard run hello.lep
 ```
 
+## See what it can do: Leopard Instruments
+
+<img src="screenshots/instruments_ais.png" alt="Leopard Instruments showing position, speed, a compass card, a wind dial, depth, and a table and plot of nearby AIS targets" width="100%"/>
+
+[`examples/leopard_instruments.lep`](examples/leopard_instruments.lep) is a
+complete marine instrument display, written entirely in Leopard. It reads
+NMEA 0183 from a serial port (a GPS or an instrument bus on a USB adapter), a
+TCP server or a UDP broadcast (a Wi-Fi NMEA multiplexer), and shows:
+
+- **Position, speed and course**, and a **compass card** that turns with the heading
+- **Wind**, apparent and true: the true wind is worked out from the apparent wind and the boat's speed
+- **Depth**, with a history and a shallow-water alarm, and water temperature
+- **Satellites**: a sky plot and signal-strength bars for GPS, GLONASS, Galileo and BeiDou
+- **Waypoint navigation**: cross-track error, range, bearing, closing speed and time to go
+- **AIS targets**: a list sorted by range and a plot around your own boat, from
+  AIS messages decoded bit by bit
+
+It also has a checksum-verified sentence log, recording to a file, and a red
+night mode. It starts in its **built-in simulator**, so you don't need any
+hardware. A boat motors round Elliott Bay in Seattle with five AIS vessels
+nearby. Every sentence it generates is a real, checksummed NMEA or AIS
+sentence, and it goes through the same decoding code a serial port's data does.
+
+```bash
+pip install -e ".[gui]"
+leopard run examples/leopard_instruments.lep
+```
+
+| Satellites | Navigation | Night mode |
+|---|---|---|
+| <img src="screenshots/instruments_satellites.png" alt="Sky plot and satellite signal-strength bars"/> | <img src="screenshots/instruments_navigation.png" alt="Cross-track error indicator and waypoint data"/> | <img src="screenshots/instruments_night.png" alt="The display in red night mode"/> |
+
+It's about 2,200 lines of readable, heavily commented Leopard. It's a good
+program to open once you've worked through a few lessons, to see the language
+used for serious work.
+
 ## Installing
 
 ```bash
@@ -87,8 +123,9 @@ drawing, and Run / Check / Build commands wired to the Problems panel.
   things are the way they are), rather than a flat reference.
 - **[user-docs/IDE_GUIDE.md](user-docs/IDE_GUIDE.md)** — a tour of the Leopard
   IDE itself (below), for when you're ready to move past a plain text editor.
-- **[examples/](examples/)** — sixteen sample programs, from bare-script
-  fundamentals through every window kind to two capstone projects. See that
+- **[examples/](examples/)** — twenty-one sample programs, from bare-script
+  fundamentals through every window kind, graphics, sound, and serial ports and
+  networking, ending with the Leopard Instruments display above. See that
   folder's own README for the full, ordered list.
 
 ## The Leopard IDE
@@ -118,6 +155,8 @@ LANGUAGES/Leopard/
     IMPLEMENTATION_PLAN.md     <- project tracker / build history
     FEATURE_PARITY_REVIEW.md   <- gap review vs. the original leopard.bas
     LANGUAGE_ROADMAP.md        <- stdlib/control-flow gap review vs. mainstream languages
+  examples/                    <- the example curriculum, ending with leopard_instruments.lep
+  screenshots/                 <- images used in this README
   pyproject.toml
   src/leopard_lang/
     tokens.py, lexer.py, ast_nodes.py, parser.py    <- lexer/parser
@@ -140,7 +179,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-447 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+513 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 

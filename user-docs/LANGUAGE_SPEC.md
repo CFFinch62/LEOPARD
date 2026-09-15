@@ -829,7 +829,8 @@ window "GPS", 400, 120:
         fixLabel.text = "GPS unplugged"
 ```
 
-`examples/nmea_monitor.lep` and `examples/serial_terminal.lep` are complete programs.
+`examples/nmea_monitor.lep` and `examples/serial_terminal.lep` are complete programs, and
+`examples/leopard_instruments.lep` is a full marine instrument display with a built-in simulator.
 
 ---
 

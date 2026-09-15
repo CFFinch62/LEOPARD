@@ -606,7 +606,8 @@ serial ports — usually by adding yourself to the `dialout` group.
 
 `examples/nmea_monitor.lep` (serial, TCP or UDP, decoding position and speed) and
 `examples/serial_terminal.lep` (sending and receiving) are complete programs to
-start from. `LANGUAGE_SPEC.md` §14 lists every property and method.
+start from. `examples/leopard_instruments.lep` is a much bigger one: a full
+marine instrument display with a built-in NMEA 0183 and AIS simulator. `LANGUAGE_SPEC.md` §14 lists every property and method.
 
 ---
 

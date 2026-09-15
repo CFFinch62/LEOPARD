@@ -1,6 +1,6 @@
 # Leopard example programs
 
-Twenty complete, runnable programs, ordered as a curriculum — each one
+Twenty-one complete, runnable programs, ordered as a curriculum — each one
 introduces a specific part of the language, building on the ones before it.
 Open any of them in the Leopard IDE and click Run, or from a terminal:
 
@@ -59,9 +59,11 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 |---|---|---|
 | 19 | [`serial_terminal.lep`](serial_terminal.lep) | Two-way serial: a `serialport` component, `list_serial_ports()`, `.write_line()`, `on receive`/`on disconnect`, building NMEA sentences with `nmea_checksum()`, and a `timer` repeating a send every second |
 | 20 | [`nmea_monitor.lep`](nmea_monitor.lep) | Receiving NMEA 0183 from a serial port, a `tcpclient` or a `udplistener` with the same handler code; checking each sentence with `nmea_valid()`; decoding position, speed and course from RMC sentences; a `timer` as a "no data" watchdog |
+| 21 | [`leopard_instruments.lep`](leopard_instruments.lep) | Capstone: a full marine instrument display, Leopard's counterpart to BEAM's, PLAIN's and FORGE's. It decodes 20 NMEA 0183 sentence types (position, heading, wind, depth, satellites, waypoint navigation) and AIS messages types 1/2/3/5/18/24, including the bit-level 6-bit payload and two-sentence reassembly. It draws the instruments (compass card, wind dial, sky plot, SNR bars, cross-track indicator, AIS plot) on `graphics` controls, redrawing only what changed on a `timer`. The built-in simulator makes real checksummed sentences and AIS payloads and feeds them through the same decoders. Also shows: state kept in window-level lists indexed by named constants (functions can change list items but not reassign variables), an `atan2` built from a polynomial (Leopard has no inverse trig), `sort()` on packed numeric keys to order parallel lists, tabs built from lists of controls, night mode, and menus |
 
-Both need a real device or network feed to show anything. On Linux, opening a
-serial port needs membership in the `dialout` group.
+Lessons 19 and 20 need a real device or network feed to show anything; lesson 21
+starts in its simulator and needs neither. On Linux, opening a serial port
+needs membership in the `dialout` group.
 
 Lessons 5 and 17 both demonstrate the same real language limit worth knowing
 up front: lists can replace an item in place (`list[i] = value`) and append

@@ -1,0 +1,2236 @@
+# Leopard Instruments - a marine instrument display for NMEA 0183 data.
+#
+# The Leopard member of the instrument apps BEAM, PLAIN and FORGE also have.
+# It reads NMEA 0183 from a built-in simulator, a serial port (a GPS or an
+# instrument bus on a USB adapter), a TCP server or a UDP broadcast (a Wi-Fi
+# NMEA multiplexer), and shows:
+#
+#   Position, speed and course   RMC, GGA, GLL, VTG
+#   Heading (compass dial)       HDT, HDG, HDM
+#   Wind (wind dial)             MWV - true wind is worked out from apparent
+#   Depth, with shallow alarm    DPT, DBT
+#   Water speed and temperature  VHW, MTW
+#   UTC time and date            ZDA, RMC
+#   Satellites (sky plot, SNR)   GSV, GSA - every constellation (GP, GL, GA, BD)
+#   Waypoint navigation          RMB, XTE, APB, BOD
+#   AIS targets (list and plot)  !AIVDM / !AIVDO types 1, 2, 3, 5, 18, 24
+#
+# Every sentence's checksum is checked with nmea_valid() before it is used.
+# The simulator builds real sentences - with nmea_checksum(), and real 6-bit AIS
+# payloads - and sends them through exactly the same decoding code a serial
+# port does, so it's a test of the decoders too. One sentence in 60 gets a
+# broken checksum on purpose, so the "bad" counter has something to count.
+#
+# Choose a source, then Start. Serial: 4800 baud for most instruments, 38400
+# for AIS. On Linux your user must be in the "dialout" group. TCP and UDP use
+# port 10110 by convention.
+#
+# Two limits of the language shape this program, and are worth knowing:
+#   * A function can't assign to a window-level variable, but it can change the
+#     items of a window-level list. So the instrument readings live in one list,
+#     `reading`, indexed by named constants: reading[SOG], reading[DEPTH] ...
+#   * Leopard has sin, cos and tan but no arctangent, which navigation needs
+#     for bearings and wind angles. atan2_deg() below builds one.
+
+window "Leopard Instruments", 1040, 742:
+
+    menu "&File" as fileMenu:
+        checkitem "&Record sentences to a file..." as mnuRecord
+        item "&Save the log as..." as mnuSaveLog
+        separator
+        item "E&xit" as mnuExit
+    menu "&View" as viewMenu:
+        checkitem "&Night mode (red)" as mnuNight
+        separator
+        checkitem "Depth in &metres" as mnuMetres
+        checkitem "Depth in &feet" as mnuFeet
+        checkitem "Depth in f&athoms" as mnuFathoms
+        separator
+        item "Set the &shallow alarm..." as mnuAlarm
+        item "&Clear all data" as mnuClear
+    menu "&Help" as helpMenu:
+        item "&About" as mnuAbout
+
+    # -- the connection bar ------------------------------------------------------
+    label "Source" as sourceLabel at 8, 12, 46, 20
+    combobox as sourceCombo at 54, 8, 100, 26
+    label "Port" as addrLabel at 164, 12, 40, 20
+    combobox as deviceCombo at 204, 8, 170, 26
+    textbox as hostBox at 204, 8, 170, 26
+    button "Scan" as scanButton at 378, 8, 50, 26
+    label "Baud" as rateLabel at 438, 12, 40, 20
+    combobox as baudCombo at 478, 8, 80, 26
+    textbox as netPortBox at 478, 8, 80, 26
+    button "Start" as startButton at 568, 8, 80, 26
+    label "Stopped" as statusLabel at 658, 12, 374, 20
+
+    # -- the instruments -----------------------------------------------------------
+    graphics as posCanvas at 8, 42, 250, 124
+    graphics as speedCanvas at 8, 174, 250, 124
+    graphics as compassCanvas at 266, 42, 256, 256
+    graphics as windCanvas at 530, 42, 256, 256
+    graphics as depthCanvas at 794, 42, 238, 124
+    graphics as envCanvas at 794, 174, 238, 124
+
+    # -- the tabs --------------------------------------------------------------------
+    button "NMEA Log" as logTab at 8, 306, 110, 26
+    button "Satellites" as satTab at 122, 306, 110, 26
+    button "Navigation" as navTab at 236, 306, 110, 26
+    button "AIS Targets" as aisTab at 350, 306, 110, 26
+    label "" as rateInfo at 470, 310, 562, 20
+
+    listbox as logList at 8, 338, 700, 370
+    label "Sentence types seen" as typeLabel at 716, 338, 316, 20
+    listbox as typeList at 716, 360, 316, 280
+    button "Freeze the log" as freezeButton at 716, 646, 140, 26
+    label "Show only" as filterLabel at 716, 684, 70, 20
+    textbox as filterBox at 790, 680, 242, 26
+
+    graphics as skyCanvas at 8, 338, 370, 370
+    graphics as snrCanvas at 386, 338, 646, 370
+
+    graphics as navCanvas at 8, 338, 1024, 370
+
+    listbox as aisList at 8, 338, 640, 370
+    graphics as aisCanvas at 656, 338, 376, 370
+    combobox as rangeCombo at 952, 344, 74, 26
+
+    # -- the status bar --------------------------------------------------------------
+    label "" as alarmLabel at 8, 716, 1024, 20
+
+    serialport as port
+    tcpclient as tcp
+    udplistener as udp
+    timer as simTimer
+    timer as screenTimer
+
+    # -- colours ---------------------------------------------------------------------
+    # Every drawing reads its colours from `pal`, so night mode is just a matter
+    # of pointing `pal` at the other list and redrawing.
+    BG = 1
+    PANEL = 2
+    EDGE = 3
+    INK = 4
+    DIM = 5
+    CYAN = 6
+    GREEN = 7
+    YELLOW = 8
+    ORANGE = 9
+    RED = 10
+    PURPLE = 11
+    BUTTON = 12
+    day_colors = ["#0a1520", "#10202e", "#24455f", "#d8e8f4", "#6f8ba3", "#4fc3f7", "#66e08a", "#ffd54f", "#ffa14f", "#ff5a5a", "#c39bff", "#1d3a52"]
+    night_colors = ["#000000", "#0c0202", "#4a1010", "#ff5040", "#8a2a20", "#ff4030", "#e04030", "#ff6a40", "#ff6a40", "#ff2020", "#d04040", "#2a0808"]
+    pal = day_colors
+    MONO = "DejaVu Sans Mono"
+
+    # -- instrument readings ---------------------------------------------------------
+    # One slot per reading. A slot holds a number (or text), or "" when nothing
+    # has arrived yet. `heard` holds the screen tick each slot was last updated, so
+    # a reading that stops arriving can be greyed out.
+    LAT = 1
+    LON = 2
+    POS_SOURCE = 3
+    FIX = 4
+    SOG = 5
+    COG = 6
+    HEADING = 7
+    HEADING_SOURCE = 8
+    VARIATION = 9
+    AWA = 10
+    AWS = 11
+    TWA = 12
+    TWS = 13
+    DEPTH = 14
+    WATER_TEMP = 15
+    STW = 16
+    UTC_TIME = 17
+    UTC_DATE = 18
+    SATS_USED = 19
+    HDOP = 20
+    PDOP = 21
+    VDOP = 22
+    FIX_MODE = 23
+    WP_TO = 24
+    WP_FROM = 25
+    WP_RANGE = 26
+    WP_BEARING = 27
+    WP_VMG = 28
+    WP_ARRIVED = 29
+    XTE = 30
+    XTE_STEER = 31
+    STEER_TO = 32
+    ROUTE_BEARING = 33
+    ALTITUDE = 34
+    SLOT_COUNT = 34
+
+    reading = []
+    heard = []
+    for i = 1 to SLOT_COUNT:
+        reading.add("")
+        heard.add(-1000)
+
+    # Which canvases need redrawing at the next screen tick.
+    D_POS = 1
+    D_SPEED = 2
+    D_COMPASS = 3
+    D_WIND = 4
+    D_DEPTH = 5
+    D_ENV = 6
+    D_SATS = 7
+    D_NAV = 8
+    D_AIS = 9
+    dirty = [true, true, true, true, true, true, true, true, true]
+
+    # Satellites in view, one entry per satellite across these parallel lists.
+    # Functions can't remove from a list, so an entry is updated in place and
+    # simply not drawn once it hasn't been heard of for 10 seconds.
+    sat_key = []
+    sat_talker = []
+    sat_prn = []
+    sat_elev = []
+    sat_azim = []
+    sat_snr = []
+    sat_heard = []
+    sat_used_at = []
+    # When a DPT sentence last arrived: DBT is only used without one.
+    dpt_heard = [-1000]
+    # Two minutes of depth, one sample a second, as a ring: depth_ring[1] is the
+    # slot the next sample goes in.
+    depth_history = []
+    for i = 1 to 120:
+        depth_history.add("")
+    depth_ring = [1]
+
+    # AIS targets, one entry per vessel across these parallel lists.
+    ais_mmsi = []
+    ais_name = []
+    ais_lat = []
+    ais_lon = []
+    ais_sog = []
+    ais_cog = []
+    ais_heading = []
+    ais_status = []
+    ais_class = []
+    ais_heard = []
+    # A multi-sentence AIS message is joined up here: [sequence id, payload so far].
+    ais_parts = ["", ""]
+    AIS_STATUS_NAMES = ["Under way", "At anchor", "Not under command", "Restricted", "Constrained", "Moored", "Aground", "Fishing", "Sailing", "", "", "", "", "", "AIS-SART", ""]
+
+    # The NMEA log, the per-type counts, and the counters on the status bar.
+    log_lines = []
+    type_names = []
+    type_counts = []
+    # good, bad, sentences received since the last second, the rate shown
+    counts = [0, 0, 0, 0]
+    # the log: [frozen, needs refresh]
+    log_view = [false, false]
+
+    # Settings, changed from the View and File menus.
+    # depth unit ("m", "ft", "fm"), shallow alarm in metres, record file ("" = off)
+    settings = ["m", 5, ""]
+
+    # `now` counts screen ticks (five a second); `tick` itself is a reserved word.
+    now = 0
+    tab = 1
+    running = false
+
+    # == helpers ====================================================================
+
+    function number(s):
+        # The number in s, or "" if s isn't one. num() stops the program on text
+        # that isn't a number - and received data is exactly where that turns up.
+        if s.length = 0:
+            return ""
+        digits = 0
+        dots = 0
+        for i = 1 to s.length:
+            c = s[i]
+            if contains("0123456789", c):
+                digits = digits + 1
+            elseif c = ".":
+                dots = dots + 1
+            elseif not (c = "-" and i = 1):
+                return ""
+        if digits = 0 or dots > 1:
+            return ""
+        return num(s)
+
+    function field(fields, i):
+        # fields[i], or "" when a short sentence doesn't have that many fields.
+        if i > fields.length:
+            return ""
+        return fields[i]
+
+    function fixed(value, places):
+        # A number as text with exactly `places` decimals: fixed(7, 1) is "7.0".
+        # str() alone would give "7".
+        if not is_number(value):
+            return "---"
+        out = str(round(value, places))
+        if places = 0:
+            return out
+        dot = index_of(out, ".")
+        if dot = 0:
+            out = out & "."
+            dot = out.length
+        while out.length - dot < places:
+            out = out & "0"
+        return out
+
+    function pad(s, width):
+        while s.length < width:
+            s = s & " "
+        return left(s, width)
+
+    function pad_left(s, width):
+        while s.length < width:
+            s = " " & s
+        return s
+
+    function wrap360(angle):
+        while angle < 0:
+            angle = angle + 360
+        while angle >= 360:
+            angle = angle - 360
+        return angle
+
+    function wrap180(angle):
+        angle = wrap360(angle)
+        if angle > 180:
+            angle = angle - 360
+        return angle
+
+    function atan2_deg(y, x):
+        # The angle, in degrees, of the point (x, y) - measured the maths way,
+        # from the x axis. Leopard has no inverse trig functions, so this uses a
+        # polynomial for arctangent on 0..1 that is within 0.1 degree, and folds
+        # every other case onto it.
+        if x = 0 and y = 0:
+            return 0
+        ax = abs(x)
+        ay = abs(y)
+        if ax >= ay:
+            z = ay / ax
+            angle = 45 * z - z * (z - 1) * (14.02 + 3.8 * z)
+        else:
+            z = ax / ay
+            angle = 90 - (45 * z - z * (z - 1) * (14.02 + 3.8 * z))
+        if x < 0:
+            angle = 180 - angle
+        if y < 0:
+            angle = 0 - angle
+        return angle
+
+    function range_nm(lat1, lon1, lat2, lon2):
+        # Distance in nautical miles. A minute of latitude is a nautical mile;
+        # a minute of longitude shrinks by cos(latitude). Good for the short
+        # ranges instruments deal with.
+        dy = (lat2 - lat1) * 60
+        dx = (lon2 - lon1) * 60 * cos((lat1 + lat2) / 2)
+        return sqrt(dx * dx + dy * dy)
+
+    function bearing_deg(lat1, lon1, lat2, lon2):
+        # True bearing from point 1 to point 2. Compass bearings start at north
+        # and go clockwise, so north is the "x" axis for atan2_deg.
+        dy = (lat2 - lat1) * 60
+        dx = (lon2 - lon1) * 60 * cos((lat1 + lat2) / 2)
+        return wrap360(atan2_deg(dx, dy))
+
+    function coord(value, hemisphere):
+        # NMEA angles are degrees and minutes run together: 4738.110 is 47 deg
+        # 38.110 min. Returns decimal degrees, negative for S and W, or "".
+        n = number(value)
+        if not is_number(n) or not contains("NSEW", hemisphere) or hemisphere = "":
+            return ""
+        whole = floor(n / 100)
+        degrees = whole + (n - whole * 100) / 60
+        if hemisphere = "S" or hemisphere = "W":
+            return 0 - degrees
+        return degrees
+
+    function coord_text(degrees, is_lat):
+        # 47.635 -> "47°38.100'N"
+        if not is_number(degrees):
+            return "---"
+        hemisphere = "N"
+        if is_lat and degrees < 0:
+            hemisphere = "S"
+        if not is_lat:
+            hemisphere = "E"
+            if degrees < 0:
+                hemisphere = "W"
+        a = abs(degrees)
+        whole = floor(a)
+        minutes = (a - whole) * 60
+        if minutes >= 59.9995:
+            whole = whole + 1
+            minutes = 0
+        m = fixed(minutes, 3)
+        if minutes < 10:
+            m = "0" & m
+        return str(whole) & "°" & m & "'" & hemisphere
+
+    function to_nmea_coord(degrees, degree_digits):
+        # The reverse of coord(): 47.635 -> "4738.1000". Used by the simulator.
+        a = abs(degrees)
+        whole = floor(a)
+        minutes = fixed((a - whole) * 60, 4)
+        if (a - whole) * 60 < 10:
+            minutes = "0" & minutes
+        return right("000" & str(whole), degree_digits) & minutes
+
+    function hear(slot, value):
+        reading[slot] = value
+        heard[slot] = now
+
+    function fresh(slot):
+        # A reading counts as current for 10 seconds (50 screen ticks).
+        return is_number(reading[slot]) and now - heard[slot] <= 50
+
+    function known(slot):
+        return reading[slot] <> "" and now - heard[slot] <= 50
+
+    # == receiving: every source ends up here =======================================
+
+    function take(sentence):
+        if settings[3] <> "":
+            append_file(settings[3], sentence & "\n")
+        counts[3] = counts[3] + 1
+        star = index_of(sentence, "*")
+        # nmea_valid() never errors, so check with it before taking anything apart.
+        # (It accepts "$*00" - an empty sentence has checksum 00 - hence star > 3.)
+        if not nmea_valid(sentence) or star <= 3:
+            counts[2] = counts[2] + 1
+            add_log(sentence & "   <-- bad checksum")
+            return
+        counts[1] = counts[1] + 1
+        fields = split(substring(sentence, 2, star - 1), ",")
+        tag = fields[1]
+        # A tag is a two-letter talker then the type: GPRMC, GNRMC, IIRMC are all
+        # RMC. Proprietary sentences start with P and have no talker: PGRME.
+        kind = tag
+        talker = ""
+        if tag.length = 5 and tag[1] <> "P":
+            kind = right(tag, 3)
+            talker = left(tag, 2)
+        add_log(sentence)
+        count_type(tag)
+        switch kind:
+            case "RMC":
+                take_rmc(fields)
+            case "GGA":
+                take_gga(fields)
+            case "GLL":
+                take_gll(fields)
+            case "VTG":
+                take_vtg(fields)
+            case "HDT":
+                take_heading(number(field(fields, 2)), "HDT")
+            case "HDG":
+                take_hdg(fields)
+            case "HDM":
+                take_hdm(fields)
+            case "MWV":
+                take_mwv(fields)
+            case "DPT":
+                take_dpt(fields)
+            case "DBT":
+                take_dbt(fields)
+            case "MTW":
+                take_mtw(fields)
+            case "VHW":
+                take_vhw(fields)
+            case "ZDA":
+                take_zda(fields)
+            case "GSV":
+                take_gsv(fields, talker)
+            case "GSA":
+                take_gsa(fields)
+            case "RMB":
+                take_rmb(fields)
+            case "XTE":
+                take_xte(fields)
+            case "APB":
+                take_apb(fields)
+            case "BOD":
+                take_bod(fields)
+            case "VDM":
+                take_vdm(fields)
+            case "VDO":
+                take_vdm(fields)
+
+    function add_log(line):
+        log_lines.add(line)
+        log_view[2] = true
+
+    function count_type(tag):
+        i = index_of(type_names, tag)
+        if i = 0:
+            type_names.add(tag)
+            type_counts.add(1)
+        else:
+            type_counts[i] = type_counts[i] + 1
+
+    # -- position, speed, course ---------------------------------------------------------
+
+    function take_position(lat, lon, source):
+        # RMC is preferred, then GGA, then GLL: a lower one only takes over once
+        # the better one has been silent for 5 seconds.
+        if not is_number(lat) or not is_number(lon):
+            return
+        rank = index_of(["GLL", "GGA", "RMC"], source)
+        current = index_of(["GLL", "GGA", "RMC"], reading[POS_SOURCE])
+        if rank < current and now - heard[POS_SOURCE] <= 25:
+            return
+        hear(LAT, lat)
+        hear(LON, lon)
+        hear(POS_SOURCE, source)
+        dirty[D_POS] = true
+        dirty[D_NAV] = true
+        dirty[D_AIS] = true
+
+    function take_rmc(f):
+        # $--RMC,time,status,lat,N/S,lon,E/W,sog,cog,ddmmyy,variation,E/W
+        if field(f, 3) <> "A":
+            hear(FIX, "No fix")
+            dirty[D_POS] = true
+            return
+        take_position(coord(field(f, 4), field(f, 5)), coord(field(f, 6), field(f, 7)), "RMC")
+        take_sog_cog(number(field(f, 8)), number(field(f, 9)))
+        take_time(field(f, 2))
+        d = field(f, 10)
+        if d.length = 6:
+            # A two-digit year: GPS dates are this century, except old logs.
+            century = "/20"
+            if contains("89", d[5]):
+                century = "/19"
+            hear(UTC_DATE, substring(d, 1, 2) & "/" & substring(d, 3, 4) & century & substring(d, 5, 6))
+        variation = number(field(f, 11))
+        if is_number(variation):
+            if field(f, 12) = "W":
+                variation = 0 - variation
+            hear(VARIATION, variation)
+
+    function take_gga(f):
+        # $--GGA,time,lat,N/S,lon,E/W,quality,satellites,hdop,altitude,M,...
+        quality = field(f, 7)
+        if quality = "" or quality = "0":
+            hear(FIX, "No fix")
+            dirty[D_POS] = true
+            return
+        names = ["GPS", "DGPS", "PPS", "RTK", "Float RTK", "Estimated", "Manual", "Simulated"]
+        q = number(quality)
+        if is_number(q) and q >= 1 and q <= 8:
+            hear(FIX, names[q])
+        take_position(coord(field(f, 3), field(f, 4)), coord(field(f, 5), field(f, 6)), "GGA")
+        take_time(field(f, 2))
+        altitude = number(field(f, 10))
+        if is_number(altitude):
+            hear(ALTITUDE, altitude)
+        hdop = number(field(f, 9))
+        if is_number(hdop):
+            hear(HDOP, hdop)
+
+    function take_gll(f):
+        # $--GLL,lat,N/S,lon,E/W,time,status
+        if field(f, 7) = "A":
+            take_position(coord(field(f, 2), field(f, 3)), coord(field(f, 4), field(f, 5)), "GLL")
+
+    function take_vtg(f):
+        # $--VTG,cog true,T,cog magnetic,M,sog knots,N,sog km/h,K
+        take_sog_cog(number(field(f, 6)), number(field(f, 2)))
+
+    function take_sog_cog(sog, cog):
+        if is_number(sog):
+            hear(SOG, sog)
+        if is_number(cog):
+            hear(COG, cog)
+        dirty[D_SPEED] = true
+        dirty[D_COMPASS] = true
+
+    function take_time(t):
+        if t.length >= 6 and is_number(number(t)):
+            hear(UTC_TIME, substring(t, 1, 2) & ":" & substring(t, 3, 4) & ":" & substring(t, 5, 6))
+            dirty[D_ENV] = true
+
+    # -- heading ---------------------------------------------------------------------------
+
+    function take_heading(value, source):
+        # A true heading from HDT beats one worked out from a magnetic sentence.
+        if not is_number(value):
+            return
+        if source <> "HDT" and reading[HEADING_SOURCE] = "HDT" and now - heard[HEADING] <= 25:
+            return
+        hear(HEADING, wrap360(value))
+        hear(HEADING_SOURCE, source)
+        dirty[D_COMPASS] = true
+        dirty[D_WIND] = true
+        dirty[D_AIS] = true
+
+    function take_hdg(f):
+        # $--HDG,magnetic heading,deviation,E/W,variation,E/W
+        # true = magnetic + deviation + variation, with east positive.
+        heading = number(field(f, 2))
+        if not is_number(heading):
+            return
+        deviation = number(field(f, 3))
+        if is_number(deviation):
+            if field(f, 4) = "W":
+                deviation = 0 - deviation
+            heading = heading + deviation
+        variation = number(field(f, 5))
+        if is_number(variation):
+            if field(f, 6) = "W":
+                variation = 0 - variation
+            hear(VARIATION, variation)
+            take_heading(heading + variation, "HDG")
+        elseif fresh(VARIATION):
+            take_heading(heading + reading[VARIATION], "HDG")
+
+    function take_hdm(f):
+        # $--HDM,magnetic heading,M - needs a variation (from RMC or HDG) to be true.
+        heading = number(field(f, 2))
+        if is_number(heading) and fresh(VARIATION):
+            take_heading(heading + reading[VARIATION], "HDM")
+
+    # -- wind, depth, water ------------------------------------------------------------------
+
+    function take_mwv(f):
+        # $--MWV,angle,R(elative)/T(rue),speed,units K/M/N,status
+        angle = number(field(f, 2))
+        speed = number(field(f, 4))
+        if field(f, 6) <> "A" or not is_number(angle) or not is_number(speed):
+            return
+        units = field(f, 5)
+        if units = "K":
+            speed = speed / 1.852
+        elseif units = "M":
+            speed = speed * 3600 / 1852
+        if field(f, 3) = "R":
+            hear(AWA, wrap180(angle))
+            hear(AWS, speed)
+            work_out_true_wind()
+        else:
+            hear(TWA, wrap180(angle))
+            hear(TWS, speed)
+        dirty[D_WIND] = true
+
+    function work_out_true_wind():
+        # The wind you feel is the true wind plus the wind of your own motion.
+        # Take the boat's motion back out: as vectors pointing where the wind
+        # comes from, measured from the bow, true = apparent - (boat speed, 0).
+        boat = ""
+        if fresh(STW):
+            boat = reading[STW]
+        elseif fresh(SOG):
+            boat = reading[SOG]
+        if not is_number(boat):
+            return
+        along = reading[AWS] * cos(reading[AWA]) - boat
+        across = reading[AWS] * sin(reading[AWA])
+        hear(TWS, sqrt(along * along + across * across))
+        hear(TWA, atan2_deg(across, along))
+
+    function take_dpt(f):
+        # $--DPT,depth below transducer (m),offset (m),max range
+        depth = number(field(f, 2))
+        if not is_number(depth):
+            return
+        offset = number(field(f, 3))
+        if is_number(offset):
+            depth = depth + offset
+        dpt_heard[1] = now
+        take_depth(depth)
+
+    function take_dbt(f):
+        # $--DBT,feet,f,metres,M,fathoms,F - only used when no DPT is arriving.
+        depth = number(field(f, 4))
+        if is_number(depth) and now - dpt_heard[1] > 25:
+            take_depth(depth)
+
+    function take_depth(depth):
+        hear(DEPTH, depth)
+        dirty[D_DEPTH] = true
+
+    function take_mtw(f):
+        # $--MTW,temperature,C
+        temperature = number(field(f, 2))
+        if is_number(temperature):
+            hear(WATER_TEMP, temperature)
+            dirty[D_ENV] = true
+
+    function take_vhw(f):
+        # $--VHW,heading T,T,heading M,M,speed through water knots,N,km/h,K
+        speed = number(field(f, 6))
+        if is_number(speed):
+            hear(STW, speed)
+            dirty[D_SPEED] = true
+
+    function take_zda(f):
+        # $--ZDA,time,day,month,year,zone hours,zone minutes
+        take_time(field(f, 2))
+        if field(f, 5).length = 4:
+            hear(UTC_DATE, right("0" & field(f, 3), 2) & "/" & right("0" & field(f, 4), 2) & "/" & field(f, 5))
+            dirty[D_ENV] = true
+
+    # -- satellites ----------------------------------------------------------------------
+
+    function take_gsv(f, talker):
+        # $--GSV,messages,message number,satellites in view, then up to four
+        # groups of prn,elevation,azimuth,SNR. NMEA 4.1 adds a signal id at the end,
+        # which the step-4 loop below never reaches.
+        for i = 5 to f.length - 3 step 4:
+            prn = number(f[i])
+            if is_number(prn):
+                key = talker & f[i]
+                s = index_of(sat_key, key)
+                if s = 0:
+                    sat_key.add(key)
+                    sat_talker.add(talker)
+                    sat_prn.add(prn)
+                    sat_elev.add("")
+                    sat_azim.add("")
+                    sat_snr.add("")
+                    sat_heard.add(now)
+                    sat_used_at.add(-1000)
+                    s = sat_key.length
+                sat_elev[s] = number(f[i + 1])
+                sat_azim[s] = number(f[i + 2])
+                sat_snr[s] = number(f[i + 3])
+                sat_heard[s] = now
+        dirty[D_SATS] = true
+
+    function take_gsa(f):
+        # $--GSA,mode A/M,fix 1=none 2=2D 3=3D,twelve PRNs used,PDOP,HDOP,VDOP
+        # A multi-constellation receiver sends one GSA per constellation.
+        modes = ["No fix", "2D fix", "3D fix"]
+        mode = number(field(f, 3))
+        if is_number(mode) and mode >= 1 and mode <= 3:
+            hear(FIX_MODE, modes[mode])
+        for i = 4 to 15:
+            prn = number(field(f, i))
+            if is_number(prn):
+                for s = 1 to sat_prn.length:
+                    if sat_prn[s] = prn:
+                        sat_used_at[s] = now
+        pdop = number(field(f, 16))
+        hdop = number(field(f, 17))
+        vdop = number(field(f, 18))
+        if is_number(pdop):
+            hear(PDOP, pdop)
+        if is_number(hdop):
+            hear(HDOP, hdop)
+        if is_number(vdop):
+            hear(VDOP, vdop)
+        dirty[D_SATS] = true
+        dirty[D_ENV] = true
+
+    # -- waypoint navigation -------------------------------------------------------------
+
+    function take_xte_fields(magnitude, steer):
+        xte = number(magnitude)
+        if is_number(xte) and (steer = "L" or steer = "R"):
+            hear(XTE, xte)
+            hear(XTE_STEER, steer)
+            dirty[D_NAV] = true
+
+    function take_rmb(f):
+        # $--RMB,status,XTE,steer L/R,origin id,destination id,dest lat,N/S,
+        #        dest lon,E/W,range nm,bearing true,closing speed kn,arrived A/V
+        if field(f, 2) <> "A":
+            return
+        take_xte_fields(field(f, 3), field(f, 4))
+        hear(WP_FROM, field(f, 5))
+        hear(WP_TO, field(f, 6))
+        range = number(field(f, 11))
+        if is_number(range):
+            hear(WP_RANGE, range)
+        bearing = number(field(f, 12))
+        if is_number(bearing):
+            hear(WP_BEARING, bearing)
+        vmg = number(field(f, 13))
+        if is_number(vmg):
+            hear(WP_VMG, vmg)
+        hear(WP_ARRIVED, field(f, 14) = "A")
+        dirty[D_NAV] = true
+
+    function take_xte(f):
+        # $--XTE,status,cycle lock,magnitude,steer L/R,N
+        if field(f, 2) = "A":
+            take_xte_fields(field(f, 4), field(f, 5))
+
+    function take_apb(f):
+        # $--APB,status,cycle lock,XTE,steer L/R,N,arrival circle,perpendicular,
+        #        origin->dest bearing,M/T,dest id,present->dest bearing,M/T,
+        #        heading to steer,M/T
+        if field(f, 2) <> "A":
+            return
+        take_xte_fields(field(f, 4), field(f, 5))
+        steer = number(field(f, 14))
+        if is_number(steer):
+            hear(STEER_TO, three(steer) & "°" & field(f, 15))
+        if field(f, 11) <> "":
+            hear(WP_TO, field(f, 11))
+        dirty[D_NAV] = true
+
+    function take_bod(f):
+        # $--BOD,bearing true,T,bearing magnetic,M,destination id,origin id
+        bearing = number(field(f, 2))
+        if is_number(bearing):
+            hear(ROUTE_BEARING, bearing)
+        dirty[D_NAV] = true
+
+    # -- AIS -------------------------------------------------------------------------------
+    # An AIS message is a string of bits, "armoured" into printable characters six
+    # bits at a time. Here the bits are kept as a text of "0"s and "1"s, which is
+    # slow-ish but easy to read and to take slices of.
+
+    function take_vdm(f):
+        # !AIVDM,fragment count,fragment number,sequence id,channel,payload,fill bits
+        # VDM is another ship; VDO is our own AIS transponder reporting itself.
+        count = field(f, 2)
+        part = field(f, 3)
+        payload = field(f, 6)
+        if count = "1":
+            decode_ais(payload)
+            return
+        # A long message (type 5) comes in pieces: join them up first.
+        if part = "1":
+            ais_parts[1] = field(f, 4)
+            ais_parts[2] = payload
+        elseif field(f, 4) = ais_parts[1] and ais_parts[2] <> "":
+            ais_parts[2] = ais_parts[2] & payload
+            if part = count:
+                decode_ais(ais_parts[2])
+                ais_parts[2] = ""
+
+    function ais_bits(payload):
+        bits = ""
+        for i = 1 to payload.length:
+            value = ascii(payload[i]) - 48
+            if value > 40:
+                value = value - 8
+            if value < 0 or value > 63:
+                return ""
+            six = ""
+            for b = 1 to 6:
+                six = str(value % 2) & six
+                value = floor(value / 2)
+            bits = bits & six
+        return bits
+
+    function bits_uint(bits, start, width):
+        # The unsigned number in `width` bits from bit `start` (counting from 0,
+        # the way the AIS specification does), or "" past the end of the message.
+        if start + width > bits.length:
+            return ""
+        value = 0
+        for i = start + 1 to start + width:
+            value = value * 2
+            if bits[i] = "1":
+                value = value + 1
+        return value
+
+    function bits_int(bits, start, width):
+        # The same, as a two's-complement signed number.
+        value = bits_uint(bits, start, width)
+        if is_number(value) and bits[start + 1] = "1":
+            value = value - 2 ^ width
+        return value
+
+    function bits_text(bits, start, chars):
+        # AIS text: six bits a character, 0-31 are "@A-Z[\]^_", 32-63 are " !"#..?".
+        # "@" is padding.
+        out = ""
+        for c = 0 to chars - 1:
+            value = bits_uint(bits, start + c * 6, 6)
+            if not is_number(value):
+                break
+            if value < 32:
+                value = value + 64
+            out = out & chr(value)
+        return trim(replace(out, "@", " "))
+
+    function decode_ais(payload):
+        bits = ais_bits(payload)
+        kind = bits_uint(bits, 0, 6)
+        mmsi = bits_uint(bits, 8, 30)
+        if not is_number(kind) or not is_number(mmsi):
+            return
+        if kind = 1 or kind = 2 or kind = 3:
+            if bits.length >= 168:
+                t = ais_target(mmsi, "A")
+                ais_status[t] = bits_uint(bits, 38, 4)
+                ais_motion(t, bits, 50, 61, 89, 116, 128)
+        elseif kind = 18:
+            if bits.length >= 168:
+                t = ais_target(mmsi, "B")
+                ais_motion(t, bits, 46, 57, 85, 112, 124)
+        elseif kind = 5:
+            if bits.length >= 420:
+                t = ais_target(mmsi, "A")
+                ais_name[t] = bits_text(bits, 112, 20)
+        elseif kind = 24:
+            if bits.length >= 160 and bits_uint(bits, 38, 2) = 0:
+                t = ais_target(mmsi, "B")
+                ais_name[t] = bits_text(bits, 40, 20)
+        dirty[D_AIS] = true
+
+    function ais_target(mmsi, class):
+        # The index of this vessel in the ais_ lists, adding it if it's new.
+        t = index_of(ais_mmsi, mmsi)
+        if t = 0:
+            ais_mmsi.add(mmsi)
+            ais_name.add("")
+            ais_lat.add("")
+            ais_lon.add("")
+            ais_sog.add("")
+            ais_cog.add("")
+            ais_heading.add("")
+            ais_status.add(15)
+            ais_class.add(class)
+            ais_heard.add(now)
+            t = ais_mmsi.length
+        ais_heard[t] = now
+        return t
+
+    function ais_motion(t, bits, sog_at, lon_at, lat_at, cog_at, heading_at):
+        # Position reports share these fields; only where they sit differs.
+        # Each has a "not available" value: 1023, 181°, 91°, 3600, 511.
+        sog = bits_uint(bits, sog_at, 10)
+        lon = bits_int(bits, lon_at, 28) / 600000
+        lat = bits_int(bits, lat_at, 27) / 600000
+        cog = bits_uint(bits, cog_at, 12)
+        heading = bits_uint(bits, heading_at, 9)
+        if sog < 1023:
+            ais_sog[t] = sog / 10
+        if abs(lon) <= 180 and abs(lat) <= 90:
+            ais_lat[t] = lat
+            ais_lon[t] = lon
+        if cog < 3600:
+            ais_cog[t] = cog / 10
+        if heading < 360:
+            ais_heading[t] = heading
+
+    # == drawing ======================================================================
+    # A graphics control keeps what's drawn on it, and backcolor() repaints the whole
+    # canvas, so each instrument is redrawn from scratch whenever its data changes.
+
+    function write(c, words, x, y, points, color, align):
+        # Text with its baseline at y. align is "left", "center" or "right". There's
+        # no way to measure text, but in a monospaced font every character is about
+        # 0.8 of the point size wide on screen, which is close enough to centre by.
+        width = words.length * points * 0.8
+        if align = "center":
+            x = x - width / 2
+        elseif align = "right":
+            x = x - width
+        c.font(MONO, points)
+        c.pen(color)
+        c.place(x, y)
+        c.text(words)
+
+    function line(c, x1, y1, x2, y2, color, thickness):
+        c.pen(color)
+        c.size(thickness)
+        c.place(x1, y1)
+        c.down()
+        c.goto(x2, y2)
+        c.up()
+        c.size(1)
+
+    function tile(c, title, w, h):
+        c.backcolor(pal[PANEL])
+        c.pen(pal[EDGE])
+        c.fill(pal[PANEL])
+        c.size(1)
+        c.place(0, 0)
+        c.box(w - 1, h - 1)
+        write(c, title, 10, 17, 8, pal[DIM], "left")
+
+    function ink(slot, color):
+        # The colour for a reading: its own colour while fresh, grey once it's stale.
+        if known(slot):
+            return color
+        return pal[DIM]
+
+    function shown(slot, places):
+        if fresh(slot):
+            return fixed(reading[slot], places)
+        return "---"
+
+    function marker(c, cx, cy, radius, angle, points, color):
+        # A triangle on a dial's ring at `angle`, pointing in toward the centre.
+        c.place(cx + radius * sin(angle), cy - radius * cos(angle))
+        c.north()
+        c.turn(angle + 180)
+        c.fill(color)
+        c.pen(color)
+        c.polygonfilled(3, points)
+        c.north()
+
+    function draw_position():
+        c = posCanvas
+        tile(c, "POSITION", 250, 124)
+        if known(POS_SOURCE):
+            write(c, "from " & reading[POS_SOURCE], 240, 17, 8, pal[DIM], "right")
+        write(c, coord_text(reading[LAT], true), 12, 52, 17, ink(LAT, pal[INK]), "left")
+        write(c, coord_text(reading[LON], false), 12, 82, 17, ink(LON, pal[INK]), "left")
+        status = "no fix"
+        if known(FIX):
+            status = reading[FIX]
+        if known(FIX_MODE):
+            status = status & " · " & reading[FIX_MODE]
+        if fresh(HDOP):
+            status = status & " · HDOP " & fixed(reading[HDOP], 1)
+        write(c, status, 12, 110, 9, pal[DIM], "left")
+
+    function draw_speed():
+        c = speedCanvas
+        tile(c, "SPEED OVER GROUND", 250, 124)
+        write(c, "COURSE °T", 148, 17, 8, pal[DIM], "left")
+        line(c, 138, 10, 138, 114, pal[EDGE], 1)
+        write(c, shown(SOG, 1), 12, 76, 30, ink(SOG, pal[GREEN]), "left")
+        write(c, "kn", 12, 106, 9, pal[DIM], "left")
+        cog = "---"
+        if fresh(COG):
+            cog = right("00" & fixed(reading[COG], 0), 3) & "°"
+        write(c, cog, 148, 60, 20, ink(COG, pal[YELLOW]), "left")
+        write(c, "THRU WATER", 148, 86, 8, pal[DIM], "left")
+        write(c, shown(STW, 1) & " kn", 148, 108, 12, ink(STW, pal[CYAN]), "left")
+
+    function draw_compass():
+        # A heading-up card, the way a boat's compass reads: the lubber line at the
+        # top is the bow, and the card turns underneath it.
+        c = compassCanvas
+        tile(c, "HEADING °T", 256, 256)
+        cx = 128
+        cy = 140
+        r = 96
+        heading = 0
+        if fresh(HEADING):
+            heading = reading[HEADING]
+            write(c, "from " & reading[HEADING_SOURCE], 246, 17, 8, pal[DIM], "right")
+        c.pen(pal[EDGE])
+        c.size(2)
+        c.place(cx, cy)
+        c.circle(r)
+        c.size(1)
+        names = ["N", "30", "60", "E", "120", "150", "S", "210", "240", "W", "300", "330"]
+        for bearing = 0 to 355 step 5:
+            a = bearing - heading
+            s = sin(a)
+            k = cos(a)
+            inner = r - 6
+            color = pal[DIM]
+            if bearing % 30 = 0:
+                inner = r - 14
+                color = pal[INK]
+                name = names[floor(bearing / 30) + 1]
+                name_color = pal[INK]
+                if bearing = 0:
+                    name_color = pal[RED]
+                write(c, name, cx + (r - 26) * s, cy - (r - 26) * k + 4, 9, name_color, "center")
+            elseif bearing % 10 = 0:
+                inner = r - 10
+            line(c, cx + inner * s, cy - inner * k, cx + r * s, cy - r * k, color, 1)
+        # The lubber line, and markers for course over ground and the waypoint.
+        line(c, cx, cy - r - 8, cx, cy - r + 16, pal[ORANGE], 3)
+        if fresh(COG):
+            marker(c, cx, cy, r + 8, reading[COG] - heading, 7, pal[YELLOW])
+        if fresh(WP_BEARING):
+            marker(c, cx, cy, r + 8, reading[WP_BEARING] - heading, 7, pal[CYAN])
+        big = "---"
+        if fresh(HEADING):
+            big = right("00" & fixed(reading[HEADING], 0), 3) & "°"
+        write(c, big, cx, cy + 10, 24, ink(HEADING, pal[INK]), "center")
+        write(c, "▲ COG", 10, 248, 8, pal[YELLOW], "left")
+        write(c, "▲ WPT", 246, 248, 8, pal[CYAN], "right")
+
+    function draw_wind():
+        # Wind angles are measured from the bow: starboard (right, green) is
+        # positive, port (left, red) negative.
+        c = windCanvas
+        tile(c, "APPARENT WIND", 256, 256)
+        cx = 128
+        cy = 140
+        r = 96
+        c.pen(pal[EDGE])
+        c.size(2)
+        c.place(cx, cy)
+        c.circle(r)
+        c.size(1)
+        for a = -170 to 180 step 10:
+            s = sin(a)
+            k = cos(a)
+            inner = r - 8
+            color = pal[GREEN]
+            if a < 0:
+                color = pal[RED]
+            if a = 0 or a = 180:
+                color = pal[INK]
+            if a % 30 = 0:
+                inner = r - 14
+                write(c, str(abs(a)), cx + (r - 26) * s, cy - (r - 26) * k + 4, 8, pal[DIM], "center")
+            line(c, cx + inner * s, cy - inner * k, cx + r * s, cy - r * k, color, 2)
+        # The bow.
+        c.place(cx, cy - 40)
+        c.north()
+        c.fill(pal[EDGE])
+        c.pen(pal[EDGE])
+        c.polygonfilled(3, 10)
+        if fresh(TWA):
+            marker(c, cx, cy, r - 2, reading[TWA], 9, pal[PURPLE])
+        if fresh(AWA):
+            angle = reading[AWA]
+            line(c, cx + 30 * sin(angle), cy - 30 * cos(angle), cx + (r - 12) * sin(angle), cy - (r - 12) * cos(angle), pal[CYAN], 4)
+            marker(c, cx, cy, r - 2, angle, 11, pal[CYAN])
+            side = "S"
+            if angle < 0:
+                side = "P"
+            write(c, fixed(abs(angle), 0) & "° " & side, cx, cy + 34, 11, pal[CYAN], "center")
+        write(c, shown(AWS, 1), cx, cy + 12, 22, ink(AWS, pal[INK]), "center")
+        write(c, "kn", cx, cy + 50, 8, pal[DIM], "center")
+        true_wind = "TRUE ---"
+        if fresh(TWS) and fresh(TWA):
+            side = "S"
+            if reading[TWA] < 0:
+                side = "P"
+            true_wind = "TRUE " & fixed(reading[TWS], 1) & " kn " & fixed(abs(reading[TWA]), 0) & "°" & side
+            if fresh(HEADING):
+                true_wind = true_wind & " from " & right("00" & fixed(wrap360(reading[HEADING] + reading[TWA]), 0), 3) & "°"
+        write(c, true_wind, 10, 248, 8, pal[PURPLE], "left")
+
+    function draw_depth():
+        c = depthCanvas
+        unit = settings[1]
+        factor = 1
+        if unit = "ft":
+            factor = 3.28084
+        elseif unit = "fm":
+            factor = 0.546807
+        shallow = fresh(DEPTH) and reading[DEPTH] < settings[2]
+        tile(c, "DEPTH", 238, 124)
+        alarm = "alarm < " & fixed(settings[2] * factor, 1) & " " & unit
+        if shallow and now % 5 < 3:
+            # Flash a banner: on for three screen ticks, off for two.
+            c.place(1, 1)
+            c.fill(pal[RED])
+            c.pen(pal[RED])
+            c.boxfilled(236, 24)
+            write(c, "SHALLOW", 10, 18, 10, pal[PANEL], "left")
+            write(c, alarm, 228, 17, 8, pal[PANEL], "right")
+        else:
+            write(c, alarm, 228, 17, 8, pal[DIM], "right")
+        value = "---"
+        if fresh(DEPTH):
+            value = fixed(reading[DEPTH] * factor, 1)
+        color = pal[CYAN]
+        if shallow:
+            color = pal[RED]
+        write(c, value, 12, 66, 28, ink(DEPTH, color), "left")
+        write(c, unit, 12 + value.length * 22.4 + 6, 66, 10, pal[DIM], "left")
+        # The seabed over the last two minutes, one sample a second, oldest on
+        # the left. The surface is the top of the strip; the deepest sample so
+        # far sits a little above the bottom.
+        deepest = settings[2]
+        for d in depth_history:
+            if is_number(d) and d > deepest:
+                deepest = d
+        deepest = deepest * 1.15
+        n = depth_history.length
+        for i = 1 to n:
+            d = depth_history[(depth_ring[1] + i - 2) % n + 1]
+            if is_number(d):
+                x = 12 + (i - 1) * 214 / n
+                bottom_color = pal[EDGE]
+                if d < settings[2]:
+                    bottom_color = pal[RED]
+                line(c, x, 80 + 36 * d / deepest, x, 116, bottom_color, 2)
+        write(c, "2 min", 226, 88, 7, pal[DIM], "right")
+
+    function draw_environment():
+        c = envCanvas
+        tile(c, "UTC", 238, 124)
+        write(c, "WATER", 138, 17, 8, pal[DIM], "left")
+        line(c, 128, 10, 128, 80, pal[EDGE], 1)
+        utc = "--:--:--"
+        if known(UTC_TIME):
+            utc = reading[UTC_TIME]
+        write(c, utc, 12, 50, 16, ink(UTC_TIME, pal[INK]), "left")
+        day = "--/--/----"
+        if known(UTC_DATE):
+            day = reading[UTC_DATE]
+        write(c, day, 12, 72, 10, ink(UTC_DATE, pal[DIM]), "left")
+        temperature = "---"
+        if fresh(WATER_TEMP):
+            temperature = fixed(reading[WATER_TEMP], 1) & "°"
+        write(c, temperature, 138, 50, 16, ink(WATER_TEMP, pal[ORANGE]), "left")
+        write(c, "C", 138, 72, 10, pal[DIM], "left")
+        line(c, 10, 84, 228, 84, pal[EDGE], 1)
+        details = "Var ---"
+        if fresh(VARIATION):
+            side = "E"
+            if reading[VARIATION] < 0:
+                side = "W"
+            details = "Var " & fixed(abs(reading[VARIATION]), 1) & "°" & side
+        if fresh(ALTITUDE):
+            details = details & " · Alt " & fixed(reading[ALTITUDE], 0) & " m"
+        write(c, details, 12, 106, 9, pal[DIM], "left")
+
+    # -- the Satellites tab ------------------------------------------------------------
+
+    function talker_color(talker):
+        switch talker:
+            case "GP":
+                return pal[GREEN]
+            case "GL":
+                return pal[CYAN]
+            case "GA":
+                return pal[YELLOW]
+            case "BD":
+                return pal[PURPLE]
+            case "GB":
+                return pal[PURPLE]
+        return pal[INK]
+
+    function satellites_in_view():
+        # Indexes into the sat_ lists of the satellites heard in the last 10 s.
+        found = []
+        for s = 1 to sat_key.length:
+            if now - sat_heard[s] <= 50:
+                found.add(s)
+        return found
+
+    function draw_sky():
+        # Looking straight up: the centre is overhead, the ring is the horizon.
+        # A satellite's distance out from the centre is (90 - elevation).
+        c = skyCanvas
+        tile(c, "SKY VIEW", 370, 370)
+        cx = 185
+        cy = 185
+        r = 150
+        c.pen(pal[EDGE])
+        c.size(1)
+        for ring = 1 to 3:
+            c.place(cx, cy)
+            c.circle(r * ring / 3)
+        line(c, cx - r, cy, cx + r, cy, pal[EDGE], 1)
+        line(c, cx, cy - r, cx, cy + r, pal[EDGE], 1)
+        write(c, "N", cx, cy - r - 6, 10, pal[RED], "center")
+        write(c, "E", cx + r + 10, cy + 4, 10, pal[DIM], "center")
+        write(c, "S", cx, cy + r + 16, 10, pal[DIM], "center")
+        write(c, "W", cx - r - 10, cy + 4, 10, pal[DIM], "center")
+        write(c, "60°", cx + 4, cy - r / 3 + 12, 7, pal[DIM], "left")
+        write(c, "30°", cx + 4, cy - r * 2 / 3 + 12, 7, pal[DIM], "left")
+        for s in satellites_in_view():
+            if is_number(sat_elev[s]) and is_number(sat_azim[s]):
+                out_from_centre = r * (90 - sat_elev[s]) / 90
+                x = cx + out_from_centre * sin(sat_azim[s])
+                y = cy - out_from_centre * cos(sat_azim[s])
+                color = talker_color(sat_talker[s])
+                c.place(x, y)
+                c.pen(color)
+                c.fill(color)
+                if now - sat_used_at[s] <= 50:
+                    c.circlefilled(7)
+                else:
+                    c.size(2)
+                    c.circle(6)
+                    c.size(1)
+                write(c, str(sat_prn[s]), x + 10, y + 4, 8, pal[INK], "left")
+        write(c, "● used in fix   ○ in view", 10, 360, 8, pal[DIM], "left")
+
+    function draw_snr():
+        c = snrCanvas
+        tile(c, "SIGNAL STRENGTH  (SNR, dB-Hz)", 646, 370)
+        sats = satellites_in_view()
+        used = 0
+        for s in sats:
+            if now - sat_used_at[s] <= 50:
+                used = used + 1
+        summary = "no fix"
+        if known(FIX_MODE):
+            summary = reading[FIX_MODE]
+        summary = summary & " · " & str(sats.length) & " in view · " & str(used) & " used"
+        summary = summary & " · PDOP " & shown(PDOP, 1) & "  HDOP " & shown(HDOP, 1) & "  VDOP " & shown(VDOP, 1)
+        write(c, summary, 12, 40, 10, pal[INK], "left")
+        base = 320
+        tall = 240
+        for level = 10 to 50 step 10:
+            y = base - tall * level / 55
+            line(c, 40, y, 636, y, pal[EDGE], 1)
+            write(c, str(level), 34, y + 4, 7, pal[DIM], "right")
+        line(c, 40, base, 636, base, pal[DIM], 1)
+        if sats.length = 0:
+            write(c, "No satellites - waiting for GSV sentences", 338, 200, 11, pal[DIM], "center")
+            return
+        shown_count = min(sats.length, 32)
+        slot = 596 / shown_count
+        bar = min(28, slot - 4)
+        for i = 1 to shown_count:
+            s = sats[i]
+            x = 44 + (i - 1) * slot + (slot - bar) / 2
+            color = talker_color(sat_talker[s])
+            snr = 0
+            if is_number(sat_snr[s]):
+                snr = min(sat_snr[s], 55)
+            height = tall * snr / 55
+            c.place(x, base - height)
+            c.pen(color)
+            c.fill(color)
+            if now - sat_used_at[s] <= 50:
+                c.boxfilled(bar, height)
+            else:
+                c.fill(pal[PANEL])
+                c.boxfilled(bar, height)
+            if is_number(sat_snr[s]):
+                write(c, str(sat_snr[s]), x + bar / 2, base - height - 4, 7, pal[INK], "center")
+            write(c, str(sat_prn[s]), x + bar / 2, base + 14, 7, color, "center")
+        write(c, "GPS", 12, 358, 8, pal[GREEN], "left")
+        write(c, "GLONASS", 48, 358, 8, pal[CYAN], "left")
+        write(c, "Galileo", 110, 358, 8, pal[YELLOW], "left")
+        write(c, "BeiDou", 172, 358, 8, pal[PURPLE], "left")
+        write(c, "solid = used in fix", 636, 358, 8, pal[DIM], "right")
+
+    # -- the Navigation tab ------------------------------------------------------------
+
+    function nav_row(c, x, y, name, value, color):
+        write(c, name, x, y, 9, pal[DIM], "left")
+        write(c, value, x + 130, y, 14, color, "left")
+
+    function draw_nav():
+        c = navCanvas
+        tile(c, "WAYPOINT NAVIGATION  (RMB · XTE · APB · BOD)", 1024, 370)
+        if not known(WP_TO) and not fresh(XTE):
+            write(c, "No active route - waiting for RMB, XTE or APB from a chart plotter", 512, 190, 12, pal[DIM], "center")
+            return
+        # Cross-track error, drawn like a course deviation indicator: the boat
+        # stays in the middle and the track line moves. XTE "steer R" means the
+        # track is off to the right. Full scale is 0.25 nm.
+        cx = 260
+        cy = 170
+        write(c, "CROSS-TRACK ERROR", cx, 60, 10, pal[DIM], "center")
+        for i = -5 to 5:
+            dot = 5
+            if i = 0:
+                dot = 2
+            c.place(cx + i * 40, cy)
+            c.fill(pal[EDGE])
+            c.pen(pal[EDGE])
+            c.circlefilled(dot)
+        if fresh(XTE):
+            offset = min(reading[XTE], 0.25) / 0.25 * 200
+            if reading[XTE_STEER] = "L":
+                offset = 0 - offset
+            color = pal[GREEN]
+            if reading[XTE] > 0.1:
+                color = pal[ORANGE]
+            line(c, cx + offset, cy - 70, cx + offset, cy + 70, color, 6)
+            arrow = "steer right  →"
+            if reading[XTE_STEER] = "L":
+                arrow = "←  steer left"
+            write(c, fixed(reading[XTE], 3) & " nm", cx, 290, 22, color, "center")
+            write(c, arrow, cx, 320, 12, color, "center")
+        c.place(cx, cy - 14)
+        c.north()
+        c.fill(pal[YELLOW])
+        c.pen(pal[YELLOW])
+        c.polygonfilled(3, 18)
+        write(c, "0.25", cx - 200, cy + 30, 8, pal[DIM], "center")
+        write(c, "0.25", cx + 200, cy + 30, 8, pal[DIM], "center")
+        # The waypoint itself.
+        x = 560
+        destination = "---"
+        if known(WP_TO):
+            destination = reading[WP_TO]
+        origin = "---"
+        if known(WP_FROM) and reading[WP_FROM] <> "":
+            origin = reading[WP_FROM]
+        nav_row(c, x, 60, "TO WAYPOINT", destination, pal[YELLOW])
+        nav_row(c, x, 92, "FROM", origin, pal[INK])
+        nav_row(c, x, 124, "RANGE", shown(WP_RANGE, 2) & " nm", ink(WP_RANGE, pal[CYAN]))
+        bearing = "---"
+        if fresh(WP_BEARING):
+            bearing = right("00" & fixed(reading[WP_BEARING], 0), 3) & "°T"
+        nav_row(c, x, 156, "BEARING", bearing, ink(WP_BEARING, pal[CYAN]))
+        nav_row(c, x, 188, "CLOSING SPEED", shown(WP_VMG, 1) & " kn", ink(WP_VMG, pal[GREEN]))
+        arrival = "---"
+        if fresh(WP_RANGE) and fresh(WP_VMG):
+            if reading[WP_VMG] > 0.1:
+                minutes = round(reading[WP_RANGE] / reading[WP_VMG] * 60)
+                arrival = str(floor(minutes / 60)) & " h " & right("0" & str(minutes % 60), 2) & " min"
+        nav_row(c, x, 220, "TIME TO GO", arrival, pal[INK])
+        steer = "---"
+        if known(STEER_TO):
+            steer = reading[STEER_TO]
+        nav_row(c, x, 252, "STEER TO (APB)", steer, ink(STEER_TO, pal[ORANGE]))
+        route = "---"
+        if fresh(ROUTE_BEARING):
+            route = fixed(reading[ROUTE_BEARING], 0) & "°T"
+        nav_row(c, x, 284, "ROUTE (BOD)", route, ink(ROUTE_BEARING, pal[INK]))
+        if fresh(WP_BEARING) and fresh(HEADING):
+            off_bow = wrap180(reading[WP_BEARING] - reading[HEADING])
+            advice = "dead ahead"
+            if off_bow >= 1:
+                advice = fixed(off_bow, 0) & "° to starboard"
+            elseif off_bow <= -1:
+                advice = fixed(abs(off_bow), 0) & "° to port"
+            nav_row(c, x, 316, "WAYPOINT IS", advice, pal[INK])
+        if known(WP_ARRIVED) and reading[WP_ARRIVED] = true:
+            c.place(830, 40)
+            c.fill(pal[GREEN])
+            c.pen(pal[GREEN])
+            c.boxfilled(180, 36)
+            write(c, "ARRIVED", 920, 66, 16, pal[PANEL], "center")
+
+    # -- the AIS tab ---------------------------------------------------------------------
+
+    function ais_order():
+        # The targets' indexes, nearest first. sort() only sorts plain numbers, so
+        # each target becomes one number: range in hundredths of a mile, times
+        # 10000, plus its index - then the index is the remainder after sorting.
+        keys = []
+        for t = 1 to ais_mmsi.length:
+            if now - ais_heard[t] <= 1800:
+                distance = 9999
+                if is_number(ais_lat[t]) and fresh(LAT):
+                    distance = min(9999, range_nm(reading[LAT], reading[LON], ais_lat[t], ais_lon[t]))
+                keys.add(floor(distance * 100) * 10000 + t)
+        order = []
+        for k in sort(keys):
+            order.add(k % 10000)
+        return order
+
+    function ais_rows():
+        rows = [pad("MMSI", 10) & pad("NAME", 21) & pad_left("RANGE", 6) & pad_left("BRG", 6) & pad_left("SOG", 6) & pad_left("COG", 6) & "  " & pad("STATUS", 18) & pad_left("AGE", 5)]
+        for t in ais_order():
+            distance = ""
+            direction = ""
+            if is_number(ais_lat[t]) and fresh(LAT):
+                distance = fixed(range_nm(reading[LAT], reading[LON], ais_lat[t], ais_lon[t]), 2)
+                direction = fixed(bearing_deg(reading[LAT], reading[LON], ais_lat[t], ais_lon[t]), 0) & "°"
+            status = "Class B"
+            if ais_class[t] = "A":
+                status = AIS_STATUS_NAMES[ais_status[t] + 1]
+            age = floor((now - ais_heard[t]) / 5)
+            row = pad(str(ais_mmsi[t]), 10) & pad(ais_name[t], 21) & pad_left(distance, 6) & pad_left(direction, 6)
+            row = row & pad_left(fixed(ais_sog[t], 1), 6) & pad_left(fixed(ais_cog[t], 0), 6) & "  " & pad(status, 18) & pad_left(str(age) & "s", 5)
+            rows.add(row)
+        return rows
+
+    function draw_ais_plot(range):
+        # North up, own ship in the middle, rings at half and full range. Each
+        # target's line shows where it will be in 6 minutes (a tenth of an hour).
+        c = aisCanvas
+        tile(c, "AIS PLOT", 376, 370)
+        cx = 188
+        cy = 200
+        r = 150
+        scale = r / range
+        c.pen(pal[EDGE])
+        c.place(cx, cy)
+        c.circle(r)
+        c.circle(r / 2)
+        write(c, fixed(range / 2, 1) & " nm", cx + r / 2 * 0.7 + 2, cy - r / 2 * 0.7, 7, pal[DIM], "left")
+        write(c, "N", cx, cy - r - 6, 10, pal[RED], "center")
+        if not fresh(LAT):
+            write(c, "Needs our own position", cx, cy + 4, 10, pal[DIM], "center")
+            return
+        own_course = 0
+        if fresh(HEADING):
+            own_course = reading[HEADING]
+        elseif fresh(COG):
+            own_course = reading[COG]
+        c.place(cx, cy)
+        c.north()
+        c.turn(own_course)
+        c.fill(pal[YELLOW])
+        c.pen(pal[YELLOW])
+        c.polygonfilled(3, 9)
+        c.north()
+        line(c, cx, cy, cx + 24 * sin(own_course), cy - 24 * cos(own_course), pal[YELLOW], 2)
+        for t = 1 to ais_mmsi.length:
+            if now - ais_heard[t] <= 1800 and is_number(ais_lat[t]):
+                dy = (ais_lat[t] - reading[LAT]) * 60
+                dx = (ais_lon[t] - reading[LON]) * 60 * cos(reading[LAT])
+                if sqrt(dx * dx + dy * dy) <= range:
+                    x = cx + dx * scale
+                    y = cy - dy * scale
+                    color = pal[CYAN]
+                    if ais_class[t] = "B":
+                        color = pal[PURPLE]
+                    if now - ais_heard[t] > 300:
+                        color = pal[DIM]
+                    if is_number(ais_cog[t]) and is_number(ais_sog[t]):
+                        ahead = ais_sog[t] / 10 * scale
+                        line(c, x, y, x + ahead * sin(ais_cog[t]), y - ahead * cos(ais_cog[t]), color, 1)
+                        c.place(x, y)
+                        c.turn(ais_cog[t])
+                        c.fill(color)
+                        c.pen(color)
+                        c.polygonfilled(3, 7)
+                        c.north()
+                    else:
+                        c.place(x, y)
+                        c.fill(color)
+                        c.pen(color)
+                        c.circlefilled(4)
+                    name = ais_name[t]
+                    if name = "":
+                        name = str(ais_mmsi[t])
+                    write(c, name, x + 9, y + 3, 7, pal[INK], "left")
+
+    # == the simulator ==================================================================
+    # A boat motors round four waypoints in Elliott Bay, Seattle, steered by an
+    # autopilot that wanders a little, pushed sideways by a tidal current, in a
+    # shifting breeze. Five other vessels move about and broadcast AIS. Every
+    # second the simulator works out where everything is, then sends the same
+    # sentences a real GPS, compass, log, depth sounder, wind instrument, chart
+    # plotter and AIS receiver would - spread over five 200 ms steps.
+    #
+    # Leopard has no UTC clock, so the simulated "UTC" is the computer's local time.
+
+    route_names = ["EB-NORTH", "EB-EAST", "EB-SOUTH", "EB-WEST"]
+    route_lat = [47.6190, 47.6080, 47.5985, 47.6080]
+    route_lon = [-122.3800, -122.3560, -122.3800, -122.4050]
+
+    # The simulated boat, in one list so the simulator's functions can change it.
+    S_LAT = 1
+    S_LON = 2
+    S_HEADING = 3
+    S_STW = 4
+    S_SOG = 5
+    S_COG = 6
+    S_LEG = 7
+    S_STEP = 8
+    S_SECOND = 9
+    S_ARRIVED = 10
+    S_SENT = 11
+    S_AIS_SEQ = 12
+    sim = [47.6150, -122.4000, 90, 6, 6, 90, 1, 0, 0, -100, 0, 0]
+    MAG_VARIATION = 15.3
+
+    # The simulated satellites: talker, PRN, elevation and azimuth to start from.
+    sim_sat_talker = ["GP", "GP", "GP", "GP", "GP", "GP", "GP", "GP", "GP", "GP", "GL", "GL", "GL", "GL"]
+    sim_sat_prn = [2, 5, 7, 9, 13, 15, 18, 20, 26, 29, 66, 72, 80, 81]
+    sim_sat_elev = [62, 38, 17, 71, 44, 24, 9, 33, 55, 12, 48, 27, 64, 15]
+    sim_sat_azim = [44, 131, 205, 300, 262, 88, 350, 176, 237, 20, 110, 290, 190, 45]
+
+    # The simulated AIS vessels. Each one turns at its own steady rate, so it
+    # sails a big slow circle and stays in the bay.
+    sim_ais_mmsi = [366999001, 366999002, 338999003, 367999004, 235999005]
+    sim_ais_name = ["PUGET QUEEN", "HARBOR PILOT", "SOUND TUG", "SEA OTTER", "NORDIC SPIRIT"]
+    sim_ais_call = ["WDA1001", "WDA1002", "WDA1003", "WDA1004", "MNSP5"]
+    sim_ais_destination = ["BAINBRIDGE", "SEATTLE", "TACOMA", "BLAKE ISLAND", "SEATTLE"]
+    sim_ais_class = ["A", "A", "A", "B", "A"]
+    sim_ais_status = [0, 0, 3, 8, 1]
+    sim_ais_lat = [47.6120, 47.6000, 47.6200, 47.6040, 47.5950]
+    sim_ais_lon = [-122.3920, -122.3600, -122.3650, -122.3950, -122.3720]
+    sim_ais_sog = [12.0, 7.5, 4.2, 5.1, 0]
+    sim_ais_cog = [110, 300, 200, 30, 0]
+    sim_ais_turn = [0.4, -0.6, 0.2, -0.3, 0]
+
+    function send(body, start):
+        # A sentence is start ("$", or "!" for AIS) & body & "*" & checksum.
+        # Now and then the checksum is spoiled, the way line noise would.
+        sim[S_SENT] = sim[S_SENT] + 1
+        checksum = nmea_checksum(body)
+        if sim[S_SENT] % 60 = 0:
+            checksum = hex(bit_xor(from_hex(checksum), 90), 2)
+        take(start & body & "*" & checksum)
+
+    function hemisphere(value, positive, negative):
+        if value < 0:
+            return negative
+        return positive
+
+    function sim_position():
+        return to_nmea_coord(sim[S_LAT], 2) & "," & hemisphere(sim[S_LAT], "N", "S") & "," & to_nmea_coord(sim[S_LON], 3) & "," & hemisphere(sim[S_LON], "E", "W")
+
+    function sim_clock():
+        # hhmmss.00 from time()'s "HH:MM:SS".
+        return replace(time(), ":", "") & ".00"
+
+    function three(value):
+        return right("00" & fixed(wrap360(value), 0), 3)
+
+    function sim_move():
+        # One second of motion.
+        second = sim[S_SECOND] + 1
+        sim[S_SECOND] = second
+        leg = sim[S_LEG]
+        to_lat = route_lat[leg]
+        to_lon = route_lon[leg]
+        if range_nm(sim[S_LAT], sim[S_LON], to_lat, to_lon) < 0.05:
+            sim[S_ARRIVED] = second
+            sim[S_LEG] = leg % route_names.length + 1
+            leg = sim[S_LEG]
+            to_lat = route_lat[leg]
+            to_lon = route_lon[leg]
+        # The autopilot steers for the waypoint, wandering a few degrees, and
+        # can only turn so fast.
+        wanted = bearing_deg(sim[S_LAT], sim[S_LON], to_lat, to_lon) + 6 * sin(second * 4)
+        swing = max(-3, min(3, wrap180(wanted - sim[S_HEADING])))
+        sim[S_HEADING] = wrap360(sim[S_HEADING] + swing)
+        sim[S_STW] = 6.2 + 0.4 * sin(second * 2)
+        # Through the water, plus a 0.5 knot current setting towards 200 degrees,
+        # gives the motion over the ground.
+        northward = sim[S_STW] * cos(sim[S_HEADING]) + 0.5 * cos(200)
+        eastward = sim[S_STW] * sin(sim[S_HEADING]) + 0.5 * sin(200)
+        sim[S_SOG] = sqrt(northward * northward + eastward * eastward)
+        sim[S_COG] = wrap360(atan2_deg(eastward, northward))
+        sim[S_LAT] = sim[S_LAT] + northward / 3600 / 60
+        sim[S_LON] = sim[S_LON] + eastward / 3600 / 60 / cos(sim[S_LAT])
+        for t = 1 to sim_ais_mmsi.length:
+            sim_ais_cog[t] = wrap360(sim_ais_cog[t] + sim_ais_turn[t])
+            sim_ais_lat[t] = sim_ais_lat[t] + sim_ais_sog[t] * cos(sim_ais_cog[t]) / 216000
+            sim_ais_lon[t] = sim_ais_lon[t] + sim_ais_sog[t] * sin(sim_ais_cog[t]) / 216000 / cos(sim_ais_lat[t])
+
+    function sim_send_position():
+        clock = sim_clock()
+        d = date()
+        ddmmyy = right(d, 2) & substring(d, 6, 7) & substring(d, 3, 4)
+        send("GPRMC," & clock & ",A," & sim_position() & "," & fixed(sim[S_SOG], 1) & "," & fixed(sim[S_COG], 1) & "," & ddmmyy & "," & fixed(MAG_VARIATION, 1) & ",E,A", "$")
+        send("GPGGA," & clock & "," & sim_position() & ",1,10,0.9,12.4,M,-17.0,M,,", "$")
+        # One GSA per constellation, each naming the satellites it used.
+        for talker in ["GP", "GL"]:
+            used = []
+            for s = 1 to sim_sat_prn.length:
+                if sim_sat_talker[s] = talker and used.length < 12 and sim_elevation(s) > 12:
+                    used.add(right("0" & str(sim_sat_prn[s]), 2))
+            while used.length < 12:
+                used.add("")
+            send(talker & "GSA,A,3," & join(used, ",") & ",1.6,0.9,1.3", "$")
+
+    function sim_elevation(s):
+        return round(max(1, sim_sat_elev[s] + 6 * sin(sim[S_SECOND] / 3 + s * 40)))
+
+    function sim_send_heading():
+        heading = sim[S_HEADING]
+        send("HEHDT," & fixed(heading, 1) & ",T", "$")
+        send("HCHDG," & fixed(wrap360(heading - MAG_VARIATION), 1) & ",0.0,E," & fixed(MAG_VARIATION, 1) & ",E", "$")
+        send("VWVHW," & fixed(heading, 1) & ",T," & fixed(wrap360(heading - MAG_VARIATION), 1) & ",M," & fixed(sim[S_STW], 1) & ",N," & fixed(sim[S_STW] * 1.852, 1) & ",K", "$")
+        send("GPVTG," & fixed(sim[S_COG], 1) & ",T," & fixed(wrap360(sim[S_COG] - MAG_VARIATION), 1) & ",M," & fixed(sim[S_SOG], 1) & ",N," & fixed(sim[S_SOG] * 1.852, 1) & ",K,A", "$")
+
+    function sim_send_environment():
+        second = sim[S_SECOND]
+        # The true wind shifts and gusts. Seen from the moving boat it's the true
+        # wind plus the wind of the boat's own motion - the sum take_mwv() undoes.
+        true_from = 215 + 10 * sin(second * 1.5)
+        true_speed = 11 + 2 * sin(second * 7.3)
+        angle = wrap180(true_from - sim[S_HEADING])
+        along = true_speed * cos(angle) + sim[S_STW]
+        across = true_speed * sin(angle)
+        apparent = wrap360(atan2_deg(across, along))
+        send("WIMWV," & fixed(apparent, 1) & ",R," & fixed(sqrt(along * along + across * across), 1) & ",N,A", "$")
+        # It shoals towards EB-SOUTH, enough to set off the shallow alarm.
+        depth = min(60, 1.5 + 45 * range_nm(sim[S_LAT], sim[S_LON], route_lat[3], route_lon[3])) + 0.3 * sin(second * 50)
+        send("SDDPT," & fixed(depth - 0.4, 1) & ",0.4", "$")
+        send("YXMTW," & fixed(11.6 + 0.2 * sin(second / 4), 1) & ",C", "$")
+        d = date()
+        send("GPZDA," & sim_clock() & "," & substring(d, 9, 10) & "," & substring(d, 6, 7) & "," & left(d, 4) & ",00,00", "$")
+
+    function sim_send_satellites():
+        # GSV carries four satellites a sentence, so a constellation with ten in
+        # view takes three sentences, numbered 1 of 3, 2 of 3, 3 of 3.
+        second = sim[S_SECOND]
+        for talker in ["GP", "GL"]:
+            groups = []
+            for s = 1 to sim_sat_prn.length:
+                if sim_sat_talker[s] = talker:
+                    elevation = sim_elevation(s)
+                    azimuth = round(wrap360(sim_sat_azim[s] + second * 0.02))
+                    snr = max(12, min(50, round(18 + elevation * 0.4 + random_int(-2, 2))))
+                    groups.add(right("0" & str(sim_sat_prn[s]), 2) & "," & str(elevation) & "," & three(azimuth) & "," & str(snr))
+            total = ceil(groups.length / 4)
+            for part = 1 to total:
+                chunk = []
+                for g = (part - 1) * 4 + 1 to min(part * 4, groups.length):
+                    chunk.add(groups[g])
+                send(talker & "GSV," & str(total) & "," & str(part) & "," & str(groups.length) & "," & join(chunk, ","), "$")
+
+    function sim_send_route():
+        second = sim[S_SECOND]
+        leg = sim[S_LEG]
+        from_leg = (leg + route_names.length - 2) % route_names.length + 1
+        to_lat = route_lat[leg]
+        to_lon = route_lon[leg]
+        here_lat = sim[S_LAT]
+        here_lon = sim[S_LON]
+        range = range_nm(here_lat, here_lon, to_lat, to_lon)
+        bearing = bearing_deg(here_lat, here_lon, to_lat, to_lon)
+        route = bearing_deg(route_lat[from_leg], route_lon[from_leg], to_lat, to_lon)
+        # Cross-track error: how far the boat is from the line between waypoints.
+        # Right of the line means steer left to get back.
+        along_from = range_nm(route_lat[from_leg], route_lon[from_leg], here_lat, here_lon)
+        off = along_from * sin(bearing_deg(route_lat[from_leg], route_lon[from_leg], here_lat, here_lon) - route)
+        steer = "L"
+        if off < 0:
+            steer = "R"
+        xte = fixed(abs(off), 3)
+        closing = sim[S_SOG] * cos(sim[S_COG] - bearing)
+        arrived = "V"
+        if second - sim[S_ARRIVED] < 10:
+            arrived = "A"
+        to_position = to_nmea_coord(to_lat, 2) & ",N," & to_nmea_coord(to_lon, 3) & ",W"
+        send("GPRMB,A," & xte & "," & steer & "," & route_names[from_leg] & "," & route_names[leg] & "," & to_position & "," & fixed(range, 2) & "," & fixed(bearing, 1) & "," & fixed(closing, 1) & "," & arrived, "$")
+        send("GPXTE,A,A," & xte & "," & steer & ",N", "$")
+        steer_to = bearing
+        if steer = "L":
+            steer_to = bearing - min(20, abs(off) * 200)
+        else:
+            steer_to = bearing + min(20, abs(off) * 200)
+        send("GPAPB,A,A," & xte & "," & steer & ",N," & arrived & ",V," & fixed(route, 1) & ",T," & route_names[leg] & "," & fixed(bearing, 1) & ",T," & fixed(wrap360(steer_to), 1) & ",T", "$")
+        send("GPBOD," & fixed(route, 1) & ",T," & fixed(wrap360(route - MAG_VARIATION), 1) & ",M," & route_names[leg] & "," & route_names[from_leg], "$")
+
+    # -- building AIS messages: the reverse of decode_ais() ------------------------------
+
+    function to_bits(value, width):
+        value = floor(value)
+        if value < 0:
+            value = value + 2 ^ width
+        out = ""
+        for i = 1 to width:
+            out = str(value % 2) & out
+            value = floor(value / 2)
+        return out
+
+    function text_to_bits(words, chars):
+        out = ""
+        for i = 1 to chars:
+            value = 0
+            if i <= words.length:
+                value = ascii(upper(words[i]))
+                if value >= 64:
+                    value = value - 64
+            out = out & to_bits(value, 6)
+        return out
+
+    function armour(bits):
+        # Six bits a character: 0-39 become "0".."W", 40-63 become "`".."w".
+        # Returns [payload, fill bits added to make a whole number of characters].
+        padding = (6 - bits.length % 6) % 6
+        for i = 1 to padding:
+            bits = bits & "0"
+        payload = ""
+        for i = 0 to bits.length / 6 - 1:
+            value = bits_uint(bits, i * 6, 6)
+            if value < 40:
+                payload = payload & chr(value + 48)
+            else:
+                payload = payload & chr(value + 56)
+        return [payload, padding]
+
+    function send_ais(bits):
+        packed = armour(bits)
+        payload = packed[1]
+        if payload.length <= 60:
+            send("AIVDM,1,1,,A," & payload & "," & str(packed[2]), "!")
+            return
+        # Too long for one sentence: send it in two, tied together by a sequence id.
+        sim[S_AIS_SEQ] = sim[S_AIS_SEQ] % 9 + 1
+        seq = str(sim[S_AIS_SEQ])
+        send("AIVDM,2,1," & seq & ",A," & left(payload, 60) & ",0", "!")
+        send("AIVDM,2,2," & seq & ",A," & substring(payload, 61, payload.length) & "," & str(packed[2]), "!")
+
+    function sim_send_ais(t):
+        mmsi = to_bits(sim_ais_mmsi[t], 30)
+        motion = to_bits(sim_ais_sog[t] * 10, 10) & "0" & to_bits(round(sim_ais_lon[t] * 600000), 28) & to_bits(round(sim_ais_lat[t] * 600000), 27) & to_bits(sim_ais_cog[t] * 10, 12) & to_bits(round(sim_ais_cog[t]) % 360, 9) & to_bits(sim[S_SECOND] % 60, 6)
+        if sim_ais_class[t] = "A":
+            # Type 1: status, rate of turn (-128 = not available), then motion.
+            bits = to_bits(1, 6) & "00" & mmsi & to_bits(sim_ais_status[t], 4) & to_bits(-128, 8) & motion & to_bits(0, 25)
+        else:
+            # Type 18: eight reserved bits, motion, then flags and radio status.
+            bits = to_bits(18, 6) & "00" & mmsi & to_bits(0, 8) & motion & to_bits(0, 2) & "1000000" & to_bits(0, 20)
+        send_ais(bits)
+
+    function sim_send_ais_static(t):
+        mmsi = to_bits(sim_ais_mmsi[t], 30)
+        if sim_ais_class[t] = "A":
+            # Type 5, voyage data: 424 bits, too long for one sentence.
+            bits = to_bits(5, 6) & "00" & mmsi & "00" & to_bits(9000000 + t, 30) & text_to_bits(sim_ais_call[t], 7) & text_to_bits(sim_ais_name[t], 20)
+            bits = bits & to_bits(60, 8) & to_bits(0, 30) & to_bits(1, 4) & to_bits(0, 20) & to_bits(45, 8) & text_to_bits(sim_ais_destination[t], 20) & "00"
+        else:
+            # Type 24 part A: just the name.
+            bits = to_bits(24, 6) & "00" & mmsi & "00" & text_to_bits(sim_ais_name[t], 20)
+        send_ais(bits)
+
+    function sim_step():
+        # Called every 200 ms by simTimer.
+        steps = sim[S_STEP]
+        sim[S_STEP] = steps + 1
+        phase = steps % 5
+        if phase = 0:
+            sim_move()
+            sim_send_position()
+        elseif phase = 1:
+            sim_send_heading()
+        elseif phase = 2:
+            sim_send_environment()
+        elseif phase = 3:
+            sim_send_satellites()
+        else:
+            sim_send_route()
+            second = sim[S_SECOND]
+            sim_send_ais(second % sim_ais_mmsi.length + 1)
+            if second % 6 = 0:
+                sim_send_ais_static(floor(second / 6) % sim_ais_mmsi.length + 1)
+
+    # == the window's controls ===========================================================
+
+    # Controls are values like any other, so they can go in lists. Each tab is a
+    # list of the controls it shows.
+    tab_groups = [[logList, typeLabel, typeList, freezeButton, filterLabel, filterBox], [skyCanvas, snrCanvas], [navCanvas], [aisList, aisCanvas, rangeCombo]]
+    tab_buttons = [logTab, satTab, navTab, aisTab]
+    buttons = [scanButton, startButton, freezeButton, logTab, satTab, navTab, aisTab]
+    inputs = [sourceCombo, deviceCombo, hostBox, baudCombo, netPortBox, logList, typeList, filterBox, aisList, rangeCombo]
+
+    function show_tab(n):
+        for g = 1 to tab_groups.length:
+            for control in tab_groups[g]:
+                control.visible = (g = n)
+            if g = n:
+                tab_buttons[g].background = pal[EDGE]
+            else:
+                tab_buttons[g].background = pal[BUTTON]
+        dirty[D_SATS] = true
+        dirty[D_NAV] = true
+        dirty[D_AIS] = true
+        log_view[2] = true
+
+    function apply_colors(active_tab):
+        window.background = pal[BG]
+        window.color = pal[INK]
+        for control in inputs:
+            control.background = pal[PANEL]
+        for control in buttons:
+            control.background = pal[BUTTON]
+        alarmLabel.color = pal[RED]
+        for i = 1 to dirty.length:
+            dirty[i] = true
+        show_tab(active_tab)
+
+    function show_source_fields():
+        source = sourceCombo.items[sourceCombo.selected]
+        deviceCombo.visible = source = "Serial"
+        scanButton.visible = source = "Serial"
+        baudCombo.visible = source = "Serial"
+        hostBox.visible = source = "TCP"
+        netPortBox.visible = source = "TCP" or source = "UDP"
+        addrLabel.visible = source = "Serial" or source = "TCP"
+        rateLabel.visible = source <> "Simulator"
+        if source = "Serial":
+            addrLabel.text = "Port"
+            rateLabel.text = "Baud"
+        else:
+            addrLabel.text = "Host"
+            rateLabel.text = "Port"
+
+    function open_source():
+        # Starts the chosen source. Returns "" when it worked, or why it didn't.
+        source = sourceCombo.items[sourceCombo.selected]
+        if source = "Simulator":
+            simTimer.start()
+            return ""
+        if source = "Serial":
+            if deviceCombo.selected = 0:
+                return "no serial port chosen - plug one in and press Scan"
+            port.device = deviceCombo.items[deviceCombo.selected]
+            port.baud = num(baudCombo.items[baudCombo.selected])
+            if not port.open():
+                return port.last_error
+            return ""
+        port_number = number(trim(netPortBox.text))
+        if not is_number(port_number) or port_number < 1 or port_number > 65535 or port_number <> floor(port_number):
+            return "the port must be a whole number from 1 to 65535"
+        if source = "TCP":
+            tcp.host = trim(hostBox.text)
+            tcp.port = port_number
+            statusLabel.text = "Connecting to " & tcp.host & "..."
+            if not tcp.open():
+                return tcp.last_error
+            return ""
+        udp.port = port_number
+        if not udp.open():
+            return udp.last_error
+        return ""
+
+    function stop_sources():
+        simTimer.stop()
+        port.close()
+        tcp.close()
+        udp.close()
+
+    function lock_source(locked):
+        for control in [sourceCombo, deviceCombo, scanButton, hostBox, netPortBox]:
+            control.enabled = not locked
+        if locked:
+            startButton.text = "Stop"
+        else:
+            startButton.text = "Start"
+
+    function source_description():
+        source = sourceCombo.items[sourceCombo.selected]
+        if source = "Serial":
+            return "Serial " & port.device & " at " & str(port.baud) & " baud"
+        if source = "TCP":
+            return "TCP " & tcp.host & ":" & str(tcp.port)
+        if source = "UDP":
+            return "UDP port " & str(udp.port)
+        return "Simulator - Elliott Bay, Seattle"
+
+    function refresh_log():
+        # Shows the newest lines, or only those containing the filter text.
+        wanted = upper(trim(filterBox.text))
+        picked = []
+        i = log_lines.length
+        while i >= 1 and picked.length < 200:
+            if wanted = "" or contains(upper(log_lines[i]), wanted):
+                picked.add(log_lines[i])
+            i = i - 1
+        picked = reverse(picked)
+        logList.items = picked
+        logList.selected = picked.length
+
+    function refresh_types():
+        rows = []
+        for name in sort(type_names):
+            rows.add(pad(name, 10) & pad_left(str(type_counts[index_of(type_names, name)]), 10))
+        typeList.items = rows
+
+    function chosen_range():
+        choice_text = rangeCombo.items[rangeCombo.selected]
+        return num(left(choice_text, index_of(choice_text, " ") - 1))
+
+    function status_line():
+        line_text = str(counts[4]) & " sentences/s  ·  " & str(counts[1]) & " good  ·  " & str(counts[2]) & " bad checksum"
+        if settings[3] <> "":
+            line_text = line_text & "  ·  recording"
+        return line_text
+
+    function alarm_line():
+        if running_now() and counts[4] = 0:
+            return "NO DATA - check the source"
+        if fresh(DEPTH) and reading[DEPTH] < settings[2]:
+            return "SHALLOW WATER ALARM"
+        if known(FIX) and reading[FIX] = "No fix":
+            return "GPS HAS NO FIX"
+        return ""
+
+    function running_now():
+        return simTimer.running or port.connected or tcp.connected or udp.connected
+
+    # -- setting up ---------------------------------------------------------------------
+
+    sourceCombo.items = ["Simulator", "Serial", "TCP", "UDP"]
+    sourceCombo.selected = 1
+    baudCombo.items = ["4800", "9600", "19200", "38400", "57600", "115200"]
+    baudCombo.selected = 1
+    deviceCombo.items = list_serial_ports()
+    if deviceCombo.items.length > 0:
+        deviceCombo.selected = 1
+    hostBox.text = "192.168.1.1"
+    netPortBox.text = "10110"
+    rangeCombo.items = ["0.5 nm", "1 nm", "2 nm", "4 nm"]
+    rangeCombo.selected = 3
+    logList.font = MONO
+    typeList.font = MONO
+    aisList.font = MONO
+    mnuMetres.checked = true
+    simTimer.interval = 200
+    screenTimer.interval = 200
+    apply_colors(tab)
+    show_source_fields()
+
+    # Start in simulator mode, so there's something to see straight away.
+    simTimer.start()
+    running = true
+    lock_source(true)
+    statusLabel.text = source_description()
+    screenTimer.start()
+
+    # -- the screen: redrawn five times a second, but only what changed ------------------
+
+    on tick screenTimer:
+        now = now + 1
+        if now % 5 = 0:
+            # Once a second: the sentence rate, a depth sample, and a redraw of
+            # every instrument so readings that have stopped arriving turn grey.
+            counts[4] = counts[3]
+            counts[3] = 0
+            if fresh(DEPTH):
+                depth_history[depth_ring[1]] = reading[DEPTH]
+            else:
+                depth_history[depth_ring[1]] = ""
+            depth_ring[1] = depth_ring[1] % depth_history.length + 1
+            for i = 1 to dirty.length:
+                dirty[i] = true
+            rateInfo.text = status_line()
+            alarmLabel.text = alarm_line()
+            if tab = 1:
+                refresh_types()
+            if tab = 4:
+                aisList.items = ais_rows()
+            if log_lines.length > 1000:
+                kept = []
+                for i = log_lines.length - 499 to log_lines.length:
+                    kept.add(log_lines[i])
+                log_lines = kept
+        if now % 300 = 0:
+            # Once a minute, forget AIS vessels not heard from for 6 minutes.
+            # This has to happen here, in a handler: only window-level code can
+            # replace a whole list, and removing from parallel lists means
+            # rebuilding all ten of them.
+            keep = []
+            for t = 1 to ais_mmsi.length:
+                if now - ais_heard[t] <= 1800:
+                    keep.add(t)
+            if keep.length < ais_mmsi.length:
+                lists = [[], [], [], [], [], [], [], [], [], []]
+                for t in keep:
+                    lists[1].add(ais_mmsi[t])
+                    lists[2].add(ais_name[t])
+                    lists[3].add(ais_lat[t])
+                    lists[4].add(ais_lon[t])
+                    lists[5].add(ais_sog[t])
+                    lists[6].add(ais_cog[t])
+                    lists[7].add(ais_heading[t])
+                    lists[8].add(ais_status[t])
+                    lists[9].add(ais_class[t])
+                    lists[10].add(ais_heard[t])
+                ais_mmsi = lists[1]
+                ais_name = lists[2]
+                ais_lat = lists[3]
+                ais_lon = lists[4]
+                ais_sog = lists[5]
+                ais_cog = lists[6]
+                ais_heading = lists[7]
+                ais_status = lists[8]
+                ais_class = lists[9]
+                ais_heard = lists[10]
+        if fresh(DEPTH) and reading[DEPTH] < settings[2]:
+            dirty[D_DEPTH] = true
+        if dirty[D_POS]:
+            draw_position()
+            dirty[D_POS] = false
+        if dirty[D_SPEED]:
+            draw_speed()
+            dirty[D_SPEED] = false
+        if dirty[D_COMPASS]:
+            draw_compass()
+            dirty[D_COMPASS] = false
+        if dirty[D_WIND]:
+            draw_wind()
+            dirty[D_WIND] = false
+        if dirty[D_DEPTH]:
+            draw_depth()
+            dirty[D_DEPTH] = false
+        if dirty[D_ENV]:
+            draw_environment()
+            dirty[D_ENV] = false
+        # Only the tab on show is drawn at all.
+        if tab = 1 and log_view[2] and not log_view[1]:
+            refresh_log()
+            log_view[2] = false
+        if tab = 2 and dirty[D_SATS]:
+            draw_sky()
+            draw_snr()
+            dirty[D_SATS] = false
+        if tab = 3 and dirty[D_NAV]:
+            draw_nav()
+            dirty[D_NAV] = false
+        if tab = 4 and dirty[D_AIS]:
+            draw_ais_plot(chosen_range())
+            dirty[D_AIS] = false
+
+    # -- tabs -----------------------------------------------------------------------------
+
+    on click logTab:
+        tab = 1
+        show_tab(tab)
+        refresh_types()
+
+    on click satTab:
+        tab = 2
+        show_tab(tab)
+
+    on click navTab:
+        tab = 3
+        show_tab(tab)
+
+    on click aisTab:
+        tab = 4
+        show_tab(tab)
+        aisList.items = ais_rows()
+
+    on change rangeCombo:
+        dirty[D_AIS] = true
+
+    on click freezeButton:
+        log_view[1] = not log_view[1]
+        log_view[2] = true
+        if log_view[1]:
+            freezeButton.text = "Resume the log"
+        else:
+            freezeButton.text = "Freeze the log"
+
+    # -- the source -------------------------------------------------------------------
+
+    on change sourceCombo:
+        show_source_fields()
+
+    on click scanButton:
+        deviceCombo.items = list_serial_ports()
+        if deviceCombo.items.length > 0:
+            deviceCombo.selected = 1
+            statusLabel.text = "Found " & str(deviceCombo.items.length) & " serial port(s)"
+        else:
+            statusLabel.text = "No serial ports found"
+
+    on change baudCombo:
+        # A serial port's speed can change while it's open.
+        port.baud = num(baudCombo.items[baudCombo.selected])
+
+    on click startButton:
+        if running:
+            stop_sources()
+            running = false
+            lock_source(false)
+            statusLabel.text = "Stopped"
+        else:
+            problem = open_source()
+            if problem = "":
+                running = true
+                lock_source(true)
+                statusLabel.text = source_description()
+            else:
+                statusLabel.text = "Couldn't start: " & problem
+
+    on tick simTimer:
+        sim_step()
+
+    on receive port:
+        take(port.line)
+
+    on receive tcp:
+        take(tcp.line)
+
+    on receive udp:
+        take(udp.line)
+
+    on disconnect port:
+        stop_sources()
+        running = false
+        lock_source(false)
+        statusLabel.text = "Serial port lost: " & port.last_error
+
+    on disconnect tcp:
+        stop_sources()
+        running = false
+        lock_source(false)
+        statusLabel.text = "Connection lost: " & tcp.last_error
+
+    # -- menus ------------------------------------------------------------------------------
+
+    on change mnuRecord:
+        if mnuRecord.checked:
+            path = save_file_dialog()
+            if path = "":
+                mnuRecord.checked = false
+            else:
+                settings[3] = path
+        else:
+            settings[3] = ""
+
+    on click mnuSaveLog:
+        path = save_file_dialog()
+        if path <> "":
+            write_file(path, join(log_lines, "\n") & "\n")
+            statusLabel.text = "Saved " & str(log_lines.length) & " lines"
+
+    on click mnuExit:
+        close_window()
+
+    on change mnuNight:
+        if mnuNight.checked:
+            pal = night_colors
+        else:
+            pal = day_colors
+        apply_colors(tab)
+
+    # The three depth units behave like radio buttons: ticking one unticks the
+    # others, and unticking the current one just ticks it again.
+    on change mnuMetres:
+        if mnuMetres.checked:
+            settings[1] = "m"
+            mnuFeet.checked = false
+            mnuFathoms.checked = false
+        elseif settings[1] = "m":
+            mnuMetres.checked = true
+        dirty[D_DEPTH] = true
+
+    on change mnuFeet:
+        if mnuFeet.checked:
+            settings[1] = "ft"
+            mnuMetres.checked = false
+            mnuFathoms.checked = false
+        elseif settings[1] = "ft":
+            mnuFeet.checked = true
+        dirty[D_DEPTH] = true
+
+    on change mnuFathoms:
+        if mnuFathoms.checked:
+            settings[1] = "fm"
+            mnuMetres.checked = false
+            mnuFeet.checked = false
+        elseif settings[1] = "fm":
+            mnuFathoms.checked = true
+        dirty[D_DEPTH] = true
+
+    on click mnuAlarm:
+        factors = [1, 3.28084, 0.546807]
+        factor = factors[index_of(["m", "ft", "fm"], settings[1])]
+        answer = ask("Sound the shallow alarm below how many " & settings[1] & "? (0 turns it off)")
+        value = number(trim(answer))
+        if is_number(value) and value >= 0:
+            settings[2] = value / factor
+            dirty[D_DEPTH] = true
+        elseif answer <> "":
+            notice("That isn't a depth: " & answer)
+
+    on click mnuClear:
+        for i = 1 to SLOT_COUNT:
+            reading[i] = ""
+            heard[i] = -1000
+        for i = 1 to depth_history.length:
+            depth_history[i] = ""
+        sat_key = []
+        sat_talker = []
+        sat_prn = []
+        sat_elev = []
+        sat_azim = []
+        sat_snr = []
+        sat_heard = []
+        sat_used_at = []
+        ais_mmsi = []
+        ais_name = []
+        ais_lat = []
+        ais_lon = []
+        ais_sog = []
+        ais_cog = []
+        ais_heading = []
+        ais_status = []
+        ais_class = []
+        ais_heard = []
+        log_lines = []
+        type_names = []
+        type_counts = []
+        counts[1] = 0
+        counts[2] = 0
+        apply_colors(tab)
+
+    on click mnuAbout:
+        notice("Leopard Instruments\n\nA marine instrument display for NMEA 0183 from a simulator, a serial port, TCP or UDP.\n\nWritten in Leopard, as an example of serial data, timers, turtle graphics and a lot of navigation arithmetic.")
+
