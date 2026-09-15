@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | Phase 17 — Serial ports, networking, timers (complete, unverified with real hardware) |
-| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (`packaging/leopard-lang_0.6.0-1_all.deb`, VS Code extension 0.2.0). Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
+| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (VS Code extension 0.2.0); v0.6.1 (`packaging/leopard-lang_0.6.1-1_all.deb`) fixes every `leopard build` GUI executable segfaulting at startup on the `.deb`'s system Qt 6.4 — see Section 6. Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
 | **Last updated** | 2026-09-14 |
 | **Blockers** | None |
 | **Next concrete action** | User to run `examples/nmea_monitor.lep` and `examples/serial_terminal.lep` against real hardware / a real network feed, and report anything that doesn't behave. |
@@ -846,6 +846,28 @@ real hardware and real network feeds.
 
 *(Append-only, newest first. Anything that isn't already captured in GRAMMAR.md's status list but
 affects implementation goes here — file layout calls, library choices, judgment calls made mid-phase.)*
+
+- **2026-09-14** — v0.6.1: every GUI program compiled with `leopard build` (or the IDE's Build)
+  under the `.deb`'s system PyQt6 (Qt 6.4.2) segfaulted at startup with a burst of
+  `GLib-GObject-CRITICAL`/`GStreamer-CRITICAL` lines — found building
+  `examples/leopard_instruments.lep`. Builds from `.venv` (pip PyQt6, FFmpeg backend) were
+  unaffected. Cause: Qt 6.4's multimedia backend is GStreamer, and Ubuntu's libgstreamer finds its
+  plugins relative to its own location; PyInstaller bundles libgstreamer but no plugins, so inside
+  the executable every element (`queue`, `fakesink`, …) is missing and Qt crashes on the NULLs
+  (`GST_DEBUG=2` shows `no such element factory`). `run_window` hit this in every program, sound
+  or not, because `build_sound_builtins` constructed `QSoundEffect`/`QMediaPlayer`/`QAudioOutput`
+  eagerly. Two fixes: (1) `sound.py` now creates them on first `play_sound`/`play_music`
+  (`stop_*`/`pause_music` before any play are no-ops), so a program that never plays sound never
+  starts the audio backend; (2) the GUI launcher template sets `GST_PLUGIN_SYSTEM_PATH` to the
+  system plugin directory on Linux when unset, so programs that do play sound work too — verified
+  by building a `play_sound` + `play_music` program and seeing both streams in `pactl list
+  sink-inputs`. Not bundling the plugins was a deliberate choice: they're hundreds of files, and
+  any Linux desktop with Qt multimedia has them. Side finding, left alone: under system Python,
+  `test_turtle.py::test_down_then_up` followed directly by `test_sound.py::test_play_music_loads_and_plays`
+  segfaults in `QWidgetPrivate::shouldPaintOnScreen` (a leftover test window repainted during
+  QMediaPlayer setup) — with or without this change, and not in the normal suite order; it comes
+  and goes with unrelated things like which pytest plugins load, and couldn't be reproduced outside
+  pytest.
 
 - **2026-09-14** — Phase 17: serial/network components. Design choices (user picked the first
   three): (1) window programs only — everything rides Qt's event loop, no threads, no new

@@ -27,29 +27,44 @@ def _require_existing_file(path: str, fn_name: str) -> None:
 
 
 def build_sound_builtins(window: QWidget) -> dict:
-    effect = QSoundEffect(window)
-    player = QMediaPlayer(window)
-    audio_output = QAudioOutput(window)
-    player.setAudioOutput(audio_output)
+    # Created on first play, not here: constructing any Qt multimedia object starts the
+    # audio backend, and on Qt 6.4 (Ubuntu's PyQt6) that is GStreamer, which segfaults
+    # inside a `leopard build` executable that can't find its plugins. A program that
+    # never plays a sound shouldn't touch the audio backend at all.
+    media: dict = {}
+
+    def effect() -> QSoundEffect:
+        if "effect" not in media:
+            media["effect"] = QSoundEffect(window)
+        return media["effect"]
+
+    def player() -> QMediaPlayer:
+        if "player" not in media:
+            media["player"] = QMediaPlayer(window)
+            media["player"].setAudioOutput(QAudioOutput(window))
+        return media["player"]
 
     def play_sound(path: str) -> None:
         _require_existing_file(path, "play_sound")
-        effect.setSource(QUrl.fromLocalFile(path))
-        effect.play()
+        effect().setSource(QUrl.fromLocalFile(path))
+        effect().play()
 
     def stop_sound() -> None:
-        effect.stop()
+        if "effect" in media:
+            media["effect"].stop()
 
     def play_music(path: str) -> None:
         _require_existing_file(path, "play_music")
-        player.setSource(QUrl.fromLocalFile(path))
-        player.play()
+        player().setSource(QUrl.fromLocalFile(path))
+        player().play()
 
     def stop_music() -> None:
-        player.stop()
+        if "player" in media:
+            media["player"].stop()
 
     def pause_music() -> None:
-        player.pause()
+        if "player" in media:
+            media["player"].pause()
 
     return {
         "play_sound": play_sound,

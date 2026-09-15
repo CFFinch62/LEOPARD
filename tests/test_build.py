@@ -56,6 +56,38 @@ def test_window_program_compiles_windowed_with_gui_hidden_imports(tmp_path, monk
     assert "from leopard_lang.gui.app_host import run_window" in call["launcher_source"]
 
 
+def test_window_launcher_points_gstreamer_at_system_plugins(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    compile_program('window "W", 100, 100:\n    x = 1\n', "myprog", tmp_path)
+
+    (call,) = calls
+    namespace = {}
+    exec(compile(call["launcher_source"], "launcher", "exec"), namespace)  # valid Python, no brace slips
+    assert "    use_system_gstreamer_plugins()\n" in call["launcher_source"]
+
+    # A stand-in environ: a wrong GST_PLUGIN_SYSTEM_PATH leaking into the real one
+    # would crash every later test that plays sound.
+    environ = {}
+    monkeypatch.setattr(namespace["os"], "environ", environ)
+    monkeypatch.setattr(namespace["os"].path, "isdir", lambda path: path == "/usr/lib64/gstreamer-1.0")
+    monkeypatch.setattr(namespace["sys"], "platform", "linux")
+    namespace["use_system_gstreamer_plugins"]()
+    assert environ == {"GST_PLUGIN_SYSTEM_PATH": "/usr/lib64/gstreamer-1.0"}
+
+
+def test_window_launcher_leaves_an_existing_gstreamer_path_alone(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    compile_program('window "W", 100, 100:\n    x = 1\n', "myprog", tmp_path)
+
+    namespace = {}
+    exec(compile(calls[0]["launcher_source"], "launcher", "exec"), namespace)
+    environ = {"GST_PLUGIN_SYSTEM_PATH": "/my/plugins"}
+    monkeypatch.setattr(namespace["os"], "environ", environ)
+    monkeypatch.setattr(namespace["sys"], "platform", "linux")
+    namespace["use_system_gstreamer_plugins"]()
+    assert environ == {"GST_PLUGIN_SYSTEM_PATH": "/my/plugins"}
+
+
 def test_compile_program_uses_correct_name_and_output_dir(tmp_path, monkeypatch):
     calls = _capture_launcher(monkeypatch)
     compile_program("x = 1\n", "custom_name", tmp_path)

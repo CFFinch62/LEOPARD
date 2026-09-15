@@ -73,6 +73,14 @@ def test_stop_sound_without_prior_play_does_not_error(qapp):
     build(qapp, "    stop_sound()\n")
 
 
+def test_window_that_never_plays_creates_no_media_objects(qapp):
+    # Creating one starts the audio backend, which crashes a `leopard build` executable
+    # on Qt 6.4 (GStreamer can't find its plugins) — see sound.py.
+    window = build(qapp, "    stop_sound()\n    stop_music()\n    pause_music()\n")
+    assert window.findChildren(QSoundEffect) == []
+    assert window.findChildren(QMediaPlayer) == []
+
+
 def test_play_sound_missing_file_is_clear_error(qapp):
     with pytest.raises(LeopardRuntimeError, match="does not exist"):
         build(qapp, '    play_sound("/nonexistent/path/x.wav")\n')
