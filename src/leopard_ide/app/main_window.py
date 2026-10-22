@@ -474,7 +474,7 @@ class MainWindow(QMainWindow):
         about_box.setTextFormat(Qt.TextFormat.RichText)
         about_box.setText(
             "<h3>Leopard IDE — Leopard Development Environment</h3>"
-            "<p><b>Version 0.6.1</b></p>"
+            "<p><b>Version 0.6.2</b></p>"
             "<p>A beginner-friendly IDE for learning and teaching Leopard.</p>"
             "<p>© 2026 Chuck Finch — Fragillidae Software</p>"
         )
@@ -542,7 +542,7 @@ class MainWindow(QMainWindow):
         name = editor.file_path.stem if editor.file_path else "leopard_program"
         self.terminal.write(f"\n> Build ({self.language_provider.name})")
         self.language_provider.compile(editor.toPlainText(), name, Path(output_dir), self.terminal)
-        self.status.showMessage(f"Built with {self.language_provider.name} provider")
+        self.status.showMessage(f"Build started with {self.language_provider.name} provider")
 
     def _on_terminal_command(self, text: str) -> None:
         self.language_provider.handle_input(text, self.terminal)

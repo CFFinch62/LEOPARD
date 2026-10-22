@@ -19,7 +19,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional, Tuple
 
 from .lexer import tokenize
 from .parser import parse
@@ -122,9 +122,13 @@ _GUI_HIDDEN_IMPORTS = [
 ]
 
 
-def compile_program(source: str, name: str, output_dir: Path) -> Path:
-    """Compile Leopard `source` into a standalone executable named `name` under
-    `output_dir/dist/`. Returns the path to the produced executable.
+def prepare_build(source: str, name: str, output_dir: Path, work_dir: Path) -> Tuple[List[str], Path]:
+    """Validate `source`, write its generated launcher into `work_dir`, and return
+    `(pyinstaller_args, exe_path)`. `work_dir` must outlive the PyInstaller run.
+
+    Split out from `compile_program()` so the IDE can run PyInstaller in a
+    separate process (keeping its window responsive and streaming the build log
+    into its console) with exactly the same arguments the CLI uses.
 
     Raises `LeopardSyntaxError` if `source` doesn't parse — compiling a broken
     script fails fast with a clear error instead of bundling it anyway.
@@ -133,31 +137,55 @@ def compile_program(source: str, name: str, output_dir: Path) -> Path:
     is_gui = program.window is not None
     template = _GUI_LAUNCHER_TEMPLATE if is_gui else _BARE_LAUNCHER_TEMPLATE
 
-    import PyInstaller.__main__  # deferred: only needed here, not at import time
+    launcher_path = Path(work_dir) / f"{name}_launcher.py"
+    launcher_path.write_text(template.format(source=source), encoding="utf-8")
 
-    with tempfile.TemporaryDirectory() as tmp:
-        launcher_path = Path(tmp) / f"{name}_launcher.py"
-        launcher_path.write_text(template.format(source=source), encoding="utf-8")
-
-        args = [
-            "--name", name,
-            "--onefile",
-            "--windowed" if is_gui else "--console",
-            "--distpath", str(output_dir / "dist"),
-            "--workpath", str(output_dir / "build"),
-            "--specpath", str(output_dir),
-            "--noconfirm",
-            "--clean",
-        ]
-        if is_gui:
-            for hidden in _GUI_HIDDEN_IMPORTS:
-                args += ["--hidden-import", hidden]
-        args.append(str(launcher_path))
-
-        PyInstaller.__main__.run(args)
+    args = [
+        "--name", name,
+        "--onefile",
+        "--windowed" if is_gui else "--console",
+        "--distpath", str(output_dir / "dist"),
+        "--workpath", str(output_dir / "build"),
+        "--specpath", str(output_dir),
+        "--noconfirm",
+        "--clean",
+    ]
+    if is_gui:
+        for hidden in _GUI_HIDDEN_IMPORTS:
+            args += ["--hidden-import", hidden]
+    args.append(str(launcher_path))
 
     exe_name = name + (".exe" if sys.platform == "win32" else "")
-    return output_dir / "dist" / exe_name
+    return args, output_dir / "dist" / exe_name
+
+
+def pyinstaller_missing_message() -> str:
+    return (
+        f"Compiling needs PyInstaller, which isn't installed for {sys.executable}.\n"
+        f"Install it with: {sys.executable} -m pip install --user pyinstaller\n"
+        "(on Debian/Ubuntu/Mint system Python, add --break-system-packages)"
+    )
+
+
+def compile_program(source: str, name: str, output_dir: Path) -> Path:
+    """Compile Leopard `source` into a standalone executable named `name` under
+    `output_dir/dist/`. Returns the path to the produced executable.
+
+    Raises `LeopardSyntaxError` if `source` doesn't parse — compiling a broken
+    script fails fast with a clear error instead of bundling it anyway.
+    """
+    parse(tokenize(source))  # fail fast on syntax errors before requiring PyInstaller
+
+    try:
+        import PyInstaller.__main__  # deferred: only needed here, not at import time
+    except ImportError as exc:
+        raise ImportError(pyinstaller_missing_message()) from exc
+
+    with tempfile.TemporaryDirectory() as tmp:
+        args, exe_path = prepare_build(source, name, output_dir, Path(tmp))
+        PyInstaller.__main__.run(args)
+
+    return exe_path
 
 
 def compile_file(script_path: Path, output_dir: Path, name: Optional[str] = None) -> Path:

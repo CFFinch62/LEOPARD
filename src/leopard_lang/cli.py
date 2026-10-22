@@ -104,7 +104,7 @@ def _build(script: Path, output: Path, name: str | None) -> int:
 
     try:
         exe_path = compile_file(script, output, name)
-    except LeopardError as exc:
+    except (LeopardError, ImportError) as exc:  # ImportError: PyInstaller not installed
         print(str(exc), file=sys.stderr)
         return 1
 

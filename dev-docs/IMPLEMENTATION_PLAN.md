@@ -78,8 +78,8 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | Phase 17 — Serial ports, networking, timers (complete, unverified with real hardware) |
-| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (VS Code extension 0.2.0); v0.6.1 (`packaging/leopard-lang_0.6.1-1_all.deb`) fixes every `leopard build` GUI executable segfaulting at startup on the `.deb`'s system Qt 6.4 — see Section 6. Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
-| **Last updated** | 2026-09-14 |
+| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (VS Code extension 0.2.0); v0.6.1 (`packaging/leopard-lang_0.6.1-1_all.deb`) fixes every `leopard build` GUI executable segfaulting at startup on the `.deb`'s system Qt 6.4; v0.6.2 (`packaging/leopard-lang_0.6.2-1_all.deb`) streams the IDE's Build log into the console instead of freezing the window — see Section 6. Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
+| **Last updated** | 2026-10-22 |
 | **Blockers** | None |
 | **Next concrete action** | User to run `examples/nmea_monitor.lep` and `examples/serial_terminal.lep` against real hardware / a real network feed, and report anything that doesn't behave. |
 
@@ -846,6 +846,16 @@ real hardware and real network feeds.
 
 *(Append-only, newest first. Anything that isn't already captured in GRAMMAR.md's status list but
 affects implementation goes here — file layout calls, library choices, judgment calls made mid-phase.)*
+
+- **2026-10-22** — v0.6.2: the IDE's Build ran PyInstaller in-process on the UI thread, so the
+  window froze for the whole build (a minute or more for GUI programs) and PyInstaller's log went to
+  the IDE's stderr — invisible when launched from the menu. `LeopardLanguageProvider.compile` now
+  runs `python -m PyInstaller` as a `QProcess` and streams its merged output into the console line
+  by line, then reports the executable's full path (it lands in `<output>/dist/`, next to the
+  `.spec` file and `build/` folder — easy to miss). Only one build runs at a time. To share the
+  exact arguments with the CLI, `build.py` gained `prepare_build()` (validate, write the launcher,
+  return PyInstaller args + exe path) and `pyinstaller_missing_message()`; `compile_program()` and
+  `leopard build` are unchanged in behavior (the CLI already showed PyInstaller's log).
 
 - **2026-09-14** — v0.6.1: every GUI program compiled with `leopard build` (or the IDE's Build)
   under the `.deb`'s system PyQt6 (Qt 6.4.2) segfaulted at startup with a burst of

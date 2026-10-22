@@ -10,12 +10,14 @@ spawning a second one.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 
-from PyQt6.QtCore import QEventLoop
+from PyQt6.QtCore import QEventLoop, QProcess
 from PyQt6.QtGui import QSyntaxHighlighter, QTextDocument
 from PyQt6.QtWidgets import QApplication
 
@@ -143,6 +145,8 @@ class _TerminalStdin:
 
 
 class LeopardLanguageProvider(LanguageProvider):
+    _build_process: Optional[QProcess] = None  # the running PyInstaller build, if any
+
     @property
     def name(self) -> str:
         return "Leopard"
@@ -188,20 +192,62 @@ class LeopardLanguageProvider(LanguageProvider):
             terminal.write(f"{exc}\n")
 
     def compile(self, source: str, name: str, output_dir: Path, terminal: "TerminalPane") -> None:
-        terminal.write(f"Compiling {name}...\n")
+        # PyInstaller runs as a child process rather than in-process: a build takes
+        # a minute or more, and running it on the IDE's own thread froze the window
+        # with its log going to the IDE's (usually invisible) stderr. Here its
+        # output streams into the console line by line as it works.
+        if self._build_process is not None:
+            terminal.write("A build is already running — wait for it to finish.\n")
+            return
+
         try:
-            from leopard_lang.build import compile_program
+            from leopard_lang.build import prepare_build, pyinstaller_missing_message
         except ImportError:
             terminal.write("Compiling needs the 'build' extra: pip install -e '.[build]'\n")
             return
+        if importlib.util.find_spec("PyInstaller") is None:
+            terminal.write(f"{pyinstaller_missing_message()}\n")
+            return
 
+        work_dir = tempfile.TemporaryDirectory()
         try:
-            exe_path = compile_program(source, name, output_dir)
+            args, exe_path = prepare_build(source, name, output_dir, Path(work_dir.name))
         except LeopardError as exc:
+            work_dir.cleanup()
             terminal.write(f"{exc}\n")
             return
-        except Exception as exc:  # PyInstaller failures aren't LeopardErrors
-            terminal.write(f"Build failed: {exc}\n")
-            return
 
-        terminal.write(f"Built {exe_path}\n")
+        terminal.write(f"Compiling {name} with PyInstaller (this can take a minute or two)...\n")
+        process = QProcess()
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        pending = [""]  # partial line carried between reads
+
+        def on_output() -> None:
+            text = pending[0] + bytes(process.readAllStandardOutput()).decode(errors="replace")
+            *lines, pending[0] = text.split("\n")
+            for line in lines:
+                if line.strip():
+                    terminal.write(line.rstrip())
+
+        def on_finished(exit_code: int, exit_status: QProcess.ExitStatus) -> None:
+            on_output()
+            if pending[0].strip():
+                terminal.write(pending[0].rstrip())
+            self._build_process = None
+            work_dir.cleanup()
+            if exit_status == QProcess.ExitStatus.NormalExit and exit_code == 0 and exe_path.exists():
+                terminal.write(f"\nBuild succeeded. Executable: {exe_path}\n")
+            else:
+                terminal.write(f"\nBuild failed (PyInstaller exit code {exit_code}) — see the log above.\n")
+
+        def on_error(error: QProcess.ProcessError) -> None:
+            if error == QProcess.ProcessError.FailedToStart:
+                self._build_process = None
+                work_dir.cleanup()
+                terminal.write(f"Build failed: couldn't start {sys.executable}\n")
+
+        process.readyReadStandardOutput.connect(on_output)
+        process.finished.connect(on_finished)
+        process.errorOccurred.connect(on_error)
+        self._build_process = process  # keep a reference so it isn't garbage-collected
+        process.start(sys.executable, ["-m", "PyInstaller", *args])
