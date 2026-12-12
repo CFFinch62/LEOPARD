@@ -21,7 +21,10 @@
 # port does, so it's a test of the decoders too. One sentence in 60 gets a
 # broken checksum on purpose, so the "bad" counter has something to count.
 #
-# Choose a source, then Start. Serial: 4800 baud for most instruments, 38400
+# Choose a source, then Start. Serial: pick a port from the list (Scan looks
+# again), or choose "Type a port..." to enter one the scan can't see - a virtual
+# port such as /tmp/ttyV0 from a bridge program, or a socat pty. A typed port
+# stays in the list through later scans. 4800 baud for most instruments, 38400
 # for AIS. On Linux your user must be in the "dialout" group. TCP and UDP use
 # port 10110 by convention.
 #
@@ -123,6 +126,10 @@ window "Leopard Instruments", 1040, 742:
     night_colors = ["#000000", "#0c0202", "#4a1010", "#ff5040", "#8a2a20", "#ff4030", "#e04030", "#ff6a40", "#ff6a40", "#ff2020", "#d04040", "#2a0808"]
     pal = day_colors
     MONO = "DejaVu Sans Mono"
+    TYPE_PORT = "Type a port..."   # the last entry of the Port combobox
+    typed_ports = []               # ports entered by hand, kept through rescans
+    port_busy = [false]            # [1] is true while the Port combobox is being refilled
+    last_port = [""]               # [1] is the last real port selected, to go back to
 
     # -- instrument readings ---------------------------------------------------------
     # One slot per reading. A slot holds a number (or text), or "" when nothing
@@ -234,12 +241,15 @@ window "Leopard Instruments", 1040, 742:
     now = 0
     tab = 1
     running = false
+    feed = "Simulator"       # the source whose data is on screen
+    clear_requested = false  # the next screen tick clears every reading, target and log
 
     # == helpers ====================================================================
 
     function number(s):
         # The number in s, or "" if s isn't one. num() stops the program on text
         # that isn't a number - and received data is exactly where that turns up.
+        # A leading sign is allowed either way: some instruments send "+12.4".
         if s.length = 0:
             return ""
         digits = 0
@@ -250,7 +260,7 @@ window "Leopard Instruments", 1040, 742:
                 digits = digits + 1
             elseif c = ".":
                 dots = dots + 1
-            elseif not (c = "-" and i = 1):
+            elseif not ((c = "-" or c = "+") and i = 1):
                 return ""
         if digits = 0 or dots > 1:
             return ""
@@ -1828,6 +1838,49 @@ window "Leopard Instruments", 1040, 742:
             addrLabel.text = "Host"
             rateLabel.text = "Port"
 
+    function port_choices():
+        # What the Port combobox offers: the ports the scan found, then any typed
+        # in by hand that the scan doesn't know about (a virtual port such as
+        # /tmp/ttyV0, a pty from socat), then the entry for typing another.
+        choices = list_serial_ports()
+        for typed in typed_ports:
+            if not contains(choices, typed):
+                choices.add(typed)
+        choices.add(TYPE_PORT)
+        return choices
+
+    function chosen_port():
+        # The text showing in the Port combobox, or "" if nothing is selected.
+        if deviceCombo.selected = 0:
+            return ""
+        return deviceCombo.items[deviceCombo.selected]
+
+    function refill_ports(wanted):
+        # Rebuilds the Port combobox and selects `wanted` if it's there, else the
+        # first entry. Refilling makes the combobox fire `on change` for each
+        # entry it gains, so port_busy[1] tells that handler to ignore it.
+        port_busy[1] = true
+        deviceCombo.items = port_choices()
+        pick = index_of(deviceCombo.items, wanted)
+        if pick = 0:
+            pick = 1
+        deviceCombo.selected = pick
+        if chosen_port() <> TYPE_PORT:
+            last_port[1] = chosen_port()
+        port_busy[1] = false
+
+    function ask_for_port():
+        # Asks for a port by hand, remembers it, and selects it. Returns its name,
+        # or "" if the dialog was cancelled - then the last real port is selected again.
+        typed = trim(ask("Serial port to use, for example /dev/ttyUSB0, /tmp/ttyV0 or COM3:"))
+        if typed = "":
+            refill_ports(last_port[1])
+            return ""
+        if not contains(typed_ports, typed):
+            typed_ports.add(typed)
+        refill_ports(typed)
+        return typed
+
     function open_source():
         # Starts the chosen source. Returns "" when it worked, or why it didn't.
         source = sourceCombo.items[sourceCombo.selected]
@@ -1835,9 +1888,13 @@ window "Leopard Instruments", 1040, 742:
             simTimer.start()
             return ""
         if source = "Serial":
-            if deviceCombo.selected = 0:
-                return "no serial port chosen - plug one in and press Scan"
-            port.device = deviceCombo.items[deviceCombo.selected]
+            if chosen_port() = TYPE_PORT:
+                # The user got here without picking a port: ask for one now.
+                if ask_for_port() = "":
+                    return "no serial port chosen - press Scan, or type one in"
+            if chosen_port() = "":
+                return "no serial port chosen - press Scan, or type one in"
+            port.device = chosen_port()
             port.baud = num(baudCombo.items[baudCombo.selected])
             if not port.open():
                 return port.last_error
@@ -1928,9 +1985,7 @@ window "Leopard Instruments", 1040, 742:
     sourceCombo.selected = 1
     baudCombo.items = ["4800", "9600", "19200", "38400", "57600", "115200"]
     baudCombo.selected = 1
-    deviceCombo.items = list_serial_ports()
-    if deviceCombo.items.length > 0:
-        deviceCombo.selected = 1
+    refill_ports("")
     hostBox.text = "192.168.1.1"
     netPortBox.text = "10110"
     rangeCombo.items = ["0.5 nm", "1 nm", "2 nm", "4 nm"]
@@ -1955,6 +2010,40 @@ window "Leopard Instruments", 1040, 742:
 
     on tick screenTimer:
         now = now + 1
+        if clear_requested:
+            # Clear all data - from the menu, or because the source changed. It's
+            # done here because only window-level code can replace a whole list,
+            # and the lists below are rebuilt rather than emptied.
+            clear_requested = false
+            for i = 1 to SLOT_COUNT:
+                reading[i] = ""
+                heard[i] = -1000
+            for i = 1 to depth_history.length:
+                depth_history[i] = ""
+            sat_key = []
+            sat_talker = []
+            sat_prn = []
+            sat_elev = []
+            sat_azim = []
+            sat_snr = []
+            sat_heard = []
+            sat_used_at = []
+            ais_mmsi = []
+            ais_name = []
+            ais_lat = []
+            ais_lon = []
+            ais_sog = []
+            ais_cog = []
+            ais_heading = []
+            ais_status = []
+            ais_class = []
+            ais_heard = []
+            log_lines = []
+            type_names = []
+            type_counts = []
+            counts[1] = 0
+            counts[2] = 0
+            apply_colors(tab)
         if now % 5 = 0:
             # Once a second: the sentence rate, a depth sample, and a redraw of
             # every instrument so readings that have stopped arriving turn grey.
@@ -2082,12 +2171,20 @@ window "Leopard Instruments", 1040, 742:
         show_source_fields()
 
     on click scanButton:
-        deviceCombo.items = list_serial_ports()
-        if deviceCombo.items.length > 0:
-            deviceCombo.selected = 1
-            statusLabel.text = "Found " & str(deviceCombo.items.length) & " serial port(s)"
+        refill_ports(chosen_port())
+        found = deviceCombo.items.length - 1
+        if found > 0:
+            statusLabel.text = "Found " & str(found) & " serial port(s)"
         else:
-            statusLabel.text = "No serial ports found"
+            statusLabel.text = "No serial ports found - choose " & TYPE_PORT & " to enter one by hand"
+
+    on change deviceCombo:
+        # Picking the last entry opens a dialog to type a port the scan missed.
+        if not port_busy[1]:
+            if chosen_port() = TYPE_PORT:
+                ask_for_port()
+            else:
+                last_port[1] = chosen_port()
 
     on change baudCombo:
         # A serial port's speed can change while it's open.
@@ -2105,6 +2202,12 @@ window "Leopard Instruments", 1040, 742:
                 running = true
                 lock_source(true)
                 statusLabel.text = source_description()
+                source = sourceCombo.items[sourceCombo.selected]
+                if source <> feed:
+                    # A new feed: the simulator's vessels and readings mustn't be
+                    # shown alongside live ones (or the other way round).
+                    clear_requested = true
+                    feed = source
             else:
                 statusLabel.text = "Couldn't start: " & problem
 
@@ -2201,35 +2304,7 @@ window "Leopard Instruments", 1040, 742:
             notice("That isn't a depth: " & answer)
 
     on click mnuClear:
-        for i = 1 to SLOT_COUNT:
-            reading[i] = ""
-            heard[i] = -1000
-        for i = 1 to depth_history.length:
-            depth_history[i] = ""
-        sat_key = []
-        sat_talker = []
-        sat_prn = []
-        sat_elev = []
-        sat_azim = []
-        sat_snr = []
-        sat_heard = []
-        sat_used_at = []
-        ais_mmsi = []
-        ais_name = []
-        ais_lat = []
-        ais_lon = []
-        ais_sog = []
-        ais_cog = []
-        ais_heading = []
-        ais_status = []
-        ais_class = []
-        ais_heard = []
-        log_lines = []
-        type_names = []
-        type_counts = []
-        counts[1] = 0
-        counts[2] = 0
-        apply_colors(tab)
+        clear_requested = true
 
     on click mnuAbout:
         notice("Leopard Instruments\n\nA marine instrument display for NMEA 0183 from a simulator, a serial port, TCP or UDP.\n\nWritten in Leopard, as an example of serial data, timers, turtle graphics and a lot of navigation arithmetic.")

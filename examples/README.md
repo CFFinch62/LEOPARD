@@ -63,7 +63,9 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 
 Lessons 19 and 20 need a real device or network feed to show anything; lesson 21
 starts in its simulator and needs neither. On Linux, opening a serial port
-needs membership in the `dialout` group.
+needs membership in the `dialout` group. Lesson 21's Port list has a
+"Type a port..." entry for a port the scan can't see, such as a virtual
+port like `/tmp/ttyV0` made by a bridge program or socat.
 
 Lessons 5 and 17 both demonstrate the same real language limit worth knowing
 up front: lists can replace an item in place (`list[i] = value`) and append
