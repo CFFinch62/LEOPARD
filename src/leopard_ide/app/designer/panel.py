@@ -15,6 +15,7 @@ from typing import Callable, Optional
 from PyQt6.QtCore import QMimeData, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QTextCursor
 from PyQt6.QtWidgets import (
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QListWidget,
@@ -32,6 +33,7 @@ from PyQt6.QtWidgets import (
 
 from leopard_lang.errors import LeopardSyntaxError
 from leopard_lang.layout import (
+    ALIGNMENTS,
     CAPTION_KINDS,
     COMPONENT_KINDS,
     LayoutError,
@@ -61,6 +63,25 @@ DEFAULT_SIZES = {
 DEFAULT_CAPTIONS = {
     "label": "Label", "button": "Button", "checkbox": "Check", "radiobutton": "Option", "groupbox": "Group",
 }
+# The Align menu, in order: (what to do, how it reads). None is a dividing line.
+ALIGN_MENU = [
+    ("left", "Line up left edges"),
+    ("right", "Line up right edges"),
+    ("top", "Line up top edges"),
+    ("bottom", "Line up bottom edges"),
+    ("centres", "Centre in a column"),
+    ("middles", "Centre in a row"),
+    None,
+    ("same_width", "Make the same width"),
+    ("same_height", "Make the same height"),
+    ("same_size", "Make the same size"),
+    None,
+    ("space_across", "Space evenly across"),
+    ("space_down", "Space evenly down"),
+    None,
+    ("window_across", "Centre in the window, across"),
+    ("window_down", "Centre in the window, down"),
+]
 NEW_WINDOW = 'window "My Window", 400, 300:\n    label "Hello" as label1 at 10, 10, 100, 24\n'
 
 _RELOAD_DELAY_MS = 350
@@ -148,7 +169,16 @@ class DesignerPanel(QWidget):
         toolbox_layout.setContentsMargins(0, 0, 0, 0)
         toolbox_layout.setSpacing(0)
         toolbox_layout.addWidget(self.toolbox, 1)
-        toolbox_layout.addWidget(self.menus_button)
+        self.align_button = QPushButton("Align", self)
+        self.align_button.setToolTip("Line up, size or space out the selected controls")
+        self.align_menu = self._make_align_menu(self.align_button)
+        self.align_button.setMenu(self.align_menu)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(0)
+        buttons.addWidget(self.menus_button)
+        buttons.addWidget(self.align_button)
+        toolbox_layout.addLayout(buttons)
 
         side = QSplitter(Qt.Orientation.Vertical, self)
         side.addWidget(toolbox_box)
@@ -302,6 +332,7 @@ class DesignerPanel(QWidget):
 
     def _refresh_properties(self) -> None:
         self.menus_button.setEnabled(self._layout is not None)
+        self.align_button.setEnabled(self._alignable() >= 1)
         if self._layout is None:
             self.properties_heading.setText("")
             self.properties.show_rows([])
@@ -433,6 +464,46 @@ class DesignerPanel(QWidget):
             return text
 
         self._apply(make, select=[])
+
+    # -- aligning -----------------------------------------------------------------
+
+    def _alignable(self) -> int:
+        """How many of the selected controls can be moved (so can be aligned)."""
+        if self._layout is None:
+            return 0
+        selected = set(self.canvas.selection())
+        return sum(
+            1 for item in self._layout.controls
+            if item.name in selected and not item.is_component and not item.locked
+        )
+
+    def _make_align_menu(self, parent: QWidget) -> QMenu:
+        """The Align menu. Each entry is enabled, when the menu opens, only if enough
+        movable controls are selected for it."""
+        menu = QMenu("Align", parent)
+        actions = {}
+        for entry in ALIGN_MENU:
+            if entry is None:
+                menu.addSeparator()
+                continue
+            how, label = entry
+            action = menu.addAction(label)
+            action.triggered.connect(lambda _checked=False, how=how: self.align_selected(how))
+            actions[how] = action
+
+        def enable() -> None:
+            count = self._alignable()
+            for how, action in actions.items():
+                action.setEnabled(count >= ALIGNMENTS[how])
+
+        menu.aboutToShow.connect(enable)
+        enable()
+        return menu
+
+    def align_selected(self, how: str) -> bool:
+        """Line up the selected controls (see `WindowLayout.align`), as one undo step."""
+        names = self.canvas.selection()
+        return self._apply(lambda layout: apply_edits(layout.source, layout.align(names, how)), select=names)
 
     # -- copy, cut and paste ------------------------------------------------------
 
@@ -630,6 +701,10 @@ class DesignerPanel(QWidget):
         paste = menu.addAction("Paste")
         paste.setEnabled(self.can_paste())
         delete = menu.addAction("Delete")
+        menu.addSeparator()
+        align = self._make_align_menu(menu)
+        align.setEnabled(self._alignable() >= 1)
+        menu.addMenu(align)
         chosen = menu.exec(position)
         if chosen is cut:
             self.cut_selected()

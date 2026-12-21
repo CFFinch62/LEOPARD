@@ -92,8 +92,9 @@ button "Greet" as btnGreet at 120, 44, 80, 24
 It changes only the lines a change needs; your comments, spacing and other
 code stay as they were. (One exception: the menu editor rewrites `menu` blocks
 whole, so a comment inside one is lost.) Controls can be copied, cut and
-pasted, within a window or from one program to another. Not there yet:
-alignment commands and a tab-order editor. See
+pasted, within a window or from one program to another, and an **Align**
+menu lines them up, sizes them alike and spaces them evenly. Not there yet:
+a tab-order editor. See
 [The Designer](user-docs/IDE_GUIDE.md#the-designer) in the IDE guide.
 
 ## Programs in more than one file: modules
@@ -269,7 +270,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-873 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+900 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 

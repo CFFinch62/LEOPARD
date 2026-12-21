@@ -8,6 +8,7 @@ import pytest
 from leopard_lang import ast_nodes as ast
 from leopard_lang.errors import LeopardSyntaxError
 from leopard_lang.layout import (
+    ALIGNMENTS,
     COMPONENT_KINDS,
     CONTROL_KINDS,
     Edit,
@@ -832,3 +833,94 @@ def test_paste_into_another_window_keeps_the_place_if_free_and_comes_inside_if_o
 def test_paste_refuses_what_is_not_copied_controls(copies):
     with pytest.raises(LayoutError):
         read_layout(COPYABLE).paste_controls(copies)
+
+
+# ---------------------------------------------------------------------------
+# Aligning controls
+# ---------------------------------------------------------------------------
+
+ALIGNABLE = '''window "Form", 400, 300:
+    gap = 10
+    button "A" as a at 20, 30, 80, 25   # first
+    button "B" as b at 150, 10, 60, 40
+    button "C" as c at 300, 100, 50, 20
+    label "L" as fixed at gap, 200, 50, 20
+    timer as clock
+
+    on click a:
+        print "a"
+'''
+
+
+def aligned(how, names=("a", "b", "c"), source=ALIGNABLE):
+    layout = read_layout(source)
+    after = read_layout(apply_edits(source, layout.align(list(names), how)))
+    return {name: after.control(name).shown for name in names}
+
+
+@pytest.mark.parametrize(
+    "how, expected",
+    [
+        ("left", {"a": (20, 30, 80, 25), "b": (20, 10, 60, 40), "c": (20, 100, 50, 20)}),
+        ("right", {"a": (270, 30, 80, 25), "b": (290, 10, 60, 40), "c": (300, 100, 50, 20)}),
+        ("top", {"a": (20, 10, 80, 25), "b": (150, 10, 60, 40), "c": (300, 10, 50, 20)}),
+        ("bottom", {"a": (20, 95, 80, 25), "b": (150, 80, 60, 40), "c": (300, 100, 50, 20)}),
+        # They take up 20..350 across and 10..120 down: centres at 185 and 65.
+        ("centres", {"a": (145, 30, 80, 25), "b": (155, 10, 60, 40), "c": (160, 100, 50, 20)}),
+        ("middles", {"a": (20, 53, 80, 25), "b": (150, 45, 60, 40), "c": (300, 55, 50, 20)}),
+        ("same_width", {"a": (20, 30, 80, 25), "b": (150, 10, 80, 40), "c": (300, 100, 80, 20)}),
+        ("same_height", {"a": (20, 30, 80, 40), "b": (150, 10, 60, 40), "c": (300, 100, 50, 40)}),
+        ("same_size", {"a": (20, 30, 80, 40), "b": (150, 10, 80, 40), "c": (300, 100, 80, 40)}),
+        # Across: 200 free between a's right (100) and c's left (300), less b's 60: two gaps of 70.
+        ("space_across", {"a": (20, 30, 80, 25), "b": (170, 10, 60, 40), "c": (300, 100, 50, 20)}),
+        # Down, top to bottom b, a, c: 50 free between b's bottom (50) and c's top (100), less a's 25.
+        ("space_down", {"a": (20, 63, 80, 25), "b": (150, 10, 60, 40), "c": (300, 100, 50, 20)}),
+        # The group is 330 wide in a 400 window: its left goes from 20 to 35.
+        ("window_across", {"a": (35, 30, 80, 25), "b": (165, 10, 60, 40), "c": (315, 100, 50, 20)}),
+        # ... and 110 tall in a 300 window: its top goes from 10 to 95.
+        ("window_down", {"a": (20, 115, 80, 25), "b": (150, 95, 60, 40), "c": (300, 185, 50, 20)}),
+    ],
+)
+def test_align(how, expected):
+    assert aligned(how) == expected
+
+
+def test_every_alignment_is_tested():
+    marks = [mark for mark in test_align.pytestmark if mark.name == "parametrize"]
+    assert {case[0] for case in marks[0].args[1]} == set(ALIGNMENTS)
+
+
+def test_align_changes_only_the_numbers_it_must():
+    layout = read_layout(ALIGNABLE)
+    after = apply_edits(ALIGNABLE, layout.align(["a", "b", "c"], "left"))
+    assert after == ALIGNABLE.replace("at 150, 10, 60, 40", "at 20, 10, 60, 40").replace(
+        "at 300, 100, 50, 20", "at 20, 100, 50, 20"
+    )
+    assert layout.align(["a", "b", "c"], "left") and not read_layout(after).align(["a", "b", "c"], "left")
+
+
+def test_align_leaves_out_what_cannot_be_moved():
+    # `fixed` is placed by a calculation and `clock` has no place: only a and b line up.
+    layout = read_layout(ALIGNABLE)
+    after = read_layout(apply_edits(ALIGNABLE, layout.align(["a", "b", "fixed", "clock"], "left")))
+    assert after.control("b").shown == (20, 10, 60, 40)
+    assert "at gap, 200, 50, 20" in after.source
+
+
+def test_one_control_can_be_centred_in_the_window():
+    assert aligned("window_across", names=("a",)) == {"a": (160, 30, 80, 25)}
+
+
+@pytest.mark.parametrize(
+    "names, how, message",
+    [
+        (["a"], "left", "at least 2"),
+        (["a", "fixed"], "top", "at least 2"),
+        (["a", "b"], "space_across", "at least 3"),
+        (["clock"], "window_across", "can be moved"),
+        (["a", "b"], "diagonal", "not a way"),
+    ],
+)
+def test_align_refusals(names, how, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(ALIGNABLE).align(names, how)

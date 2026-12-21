@@ -129,6 +129,21 @@ instead gives the controls' lines as text. Cut asks about a control's code
 the same way Delete does. While you are working in the picture these keys
 mean controls; click in the code and they mean text again.
 
+**Lining controls up.** Select the controls, then press **Align** under the
+toolbox (or right-click and choose **Align**):
+
+| Choose | And the selected controls |
+|---|---|
+| Line up left, right, top or bottom edges | move so that edge matches the one furthest out |
+| Centre in a column | sit one above another, centred |
+| Centre in a row | sit side by side, centred |
+| Make the same width, height or size | grow to match the largest |
+| Space evenly across, or down | keep the outer two where they are and even out the gaps between (needs three or more) |
+| Centre in the window, across or down | move together, keeping their arrangement, to the middle of the window (works on one control too) |
+
+Each is one step to undo. A control whose place is worked out by the
+program is left where it is, and the others line up without it.
+
 **Properties.** Under the toolbox are the properties of what is selected:
 its name, caption, place and size, and settings such as `color`,
 `enabled` or a listbox's `items` (typed with commas between them). With

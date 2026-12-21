@@ -59,6 +59,15 @@ DEFAULT_EVENTS = {
 }
 
 
+# What `WindowLayout.align` can do, and the fewest controls each needs.
+ALIGNMENTS = {
+    "left": 2, "right": 2, "top": 2, "bottom": 2, "centres": 2, "middles": 2,
+    "same_width": 2, "same_height": 2, "same_size": 2,
+    "space_across": 3, "space_down": 3,
+    "window_across": 1, "window_down": 1,
+}
+
+
 class LayoutError(Exception):
     """A change the designer was asked for that cannot be made to this text."""
 
@@ -474,6 +483,73 @@ class WindowLayout:
             )
         return edits
 
+    def align(self, names: list[str], how: str) -> list[Edit]:
+        """Line the named controls up with each other. `how` is one of `ALIGNMENTS`:
+
+        - `left`, `right`, `top`, `bottom`: that edge of each goes to the outermost one.
+        - `centres`: one above another, on the middle of the space they take up;
+          `middles`: side by side, likewise.
+        - `same_width`, `same_height`, `same_size`: as wide / tall as the largest.
+        - `space_across`, `space_down`: the outer two stay; the gaps between are evened.
+        - `window_across`, `window_down`: the group, kept as it is, centred in the window.
+
+        Components, and controls placed by a calculation, cannot be moved and take no
+        part. Results are whole numbers.
+        """
+        if how not in ALIGNMENTS:
+            raise LayoutError(f"'{how}' is not a way to align controls")
+        wanted = set(names)
+        items = [
+            item for item in self.controls if item.name in wanted and not item.is_component and not item.locked
+        ]
+        need = ALIGNMENTS[how]
+        if len(items) < need:
+            if need == 1:
+                raise LayoutError("select a control that can be moved first")
+            raise LayoutError(f"select at least {need} controls that can be moved first")
+        left = min(i.x for i in items)
+        top = min(i.y for i in items)
+        right = max(i.x + i.w for i in items)
+        bottom = max(i.y + i.h for i in items)
+        new: dict[str, dict[str, float]] = {}
+        for i in items:
+            if how == "left":
+                new[i.name] = {"x": left}
+            elif how == "right":
+                new[i.name] = {"x": right - i.w}
+            elif how == "top":
+                new[i.name] = {"y": top}
+            elif how == "bottom":
+                new[i.name] = {"y": bottom - i.h}
+            elif how == "centres":
+                new[i.name] = {"x": (left + right) / 2 - i.w / 2}
+            elif how == "middles":
+                new[i.name] = {"y": (top + bottom) / 2 - i.h / 2}
+            elif how == "same_width":
+                new[i.name] = {"w": max(j.w for j in items)}
+            elif how == "same_height":
+                new[i.name] = {"h": max(j.h for j in items)}
+            elif how == "same_size":
+                new[i.name] = {"w": max(j.w for j in items), "h": max(j.h for j in items)}
+            elif how == "window_across":
+                new[i.name] = {"x": i.x + (self.width - (right - left)) / 2 - left}
+            elif how == "window_down":
+                new[i.name] = {"y": i.y + (self.height - (bottom - top)) / 2 - top}
+        if how in ("space_across", "space_down"):
+            at, size = ("x", "w") if how == "space_across" else ("y", "h")
+            row = sorted(items, key=lambda i: (getattr(i, at), getattr(i, at) + getattr(i, size)))
+            first, last = row[0], row[-1]
+            free = getattr(last, at) - (getattr(first, at) + getattr(first, size))
+            gap = (free - sum(getattr(i, size) for i in row[1:-1])) / (len(row) - 1)
+            place = getattr(first, at) + getattr(first, size) + gap
+            for i in row[1:-1]:
+                new[i.name] = {at: place}
+                place += getattr(i, size) + gap
+        edits: list[Edit] = []
+        for name, changes in new.items():
+            edits += self.set_geometry(name, **{key: _round(value) for key, value in changes.items()})
+        return edits
+
     def set_caption(self, name: str, caption: str) -> list[Edit]:
         item = self.control(name)
         if item.kind not in CAPTION_KINDS:
@@ -869,6 +945,11 @@ def _is_plain_value(value: Any) -> bool:
     if isinstance(value, list):
         return all(not isinstance(item, list) and _is_plain_value(item) for item in value)
     return isinstance(value, (bool, int, float, str))
+
+
+def _round(value: float) -> int:
+    """The nearest whole number, halves going up (so results do not depend on evenness)."""
+    return int(value // 1 + (1 if value % 1 >= 0.5 else 0))
 
 
 def _whole(value: float, what: str) -> int:

@@ -839,3 +839,67 @@ def test_in_the_ide_the_edit_keys_and_menu_mean_controls_while_the_design_has_th
     finally:
         window.hide()
         window.deleteLater()
+
+
+# ---------------------------------------------------------------------------
+# Aligning
+# ---------------------------------------------------------------------------
+
+
+def align_actions(panel) -> dict:
+    panel.align_menu.aboutToShow.emit()
+    return {action.text(): action for action in panel.align_menu.actions() if not action.isSeparator()}
+
+
+def test_the_align_menu_lines_controls_up_as_one_undo_step_and_keeps_them_selected(designer):
+    panel, editor = designer()
+    panel.canvas.select(["nameLabel", "nameBox", "btnGreet"])
+    align_actions(panel)["Line up left edges"].trigger()
+    assert editor.toPlainText() == GREETER.replace("at 120, 10, 200, 24", "at 10, 10, 200, 24").replace(
+        "at 120, 45, 80, 25", "at 10, 45, 80, 25"
+    )
+    assert panel.canvas.selection() == ["nameLabel", "nameBox", "btnGreet"]
+    assert panel.canvas._preview.pixmap("btnGreet") is not None
+    editor.undo()
+    assert editor.toPlainText() == GREETER
+
+
+def test_the_align_menu_offers_only_what_the_selection_allows(designer):
+    panel, _ = designer()
+    assert not panel.align_button.isEnabled()  # nothing selected
+    panel.canvas.select(["clock"])
+    assert not panel.align_button.isEnabled()  # a timer has no place to align
+
+    panel.canvas.select(["btnGreet"])
+    assert panel.align_button.isEnabled()
+    one = {text for text, action in align_actions(panel).items() if action.isEnabled()}
+    assert one == {"Centre in the window, across", "Centre in the window, down"}
+
+    panel.canvas.select(["btnGreet", "nameBox"])
+    two = align_actions(panel)
+    assert two["Make the same width"].isEnabled() and not two["Space evenly across"].isEnabled()
+
+    panel.canvas.select(["btnGreet", "nameBox", "nameLabel"])
+    assert all(action.isEnabled() for action in align_actions(panel).values())
+
+
+def test_every_alignment_is_on_the_menu(designer):
+    from leopard_ide.app.designer.panel import ALIGN_MENU
+    from leopard_lang.layout import ALIGNMENTS
+
+    assert [entry[0] for entry in ALIGN_MENU if entry] == list(ALIGNMENTS)
+
+
+def test_centre_one_control_in_the_window(designer):
+    panel, editor = designer()
+    panel.canvas.select(["btnGreet"])
+    assert panel.align_selected("window_across")
+    assert panel.layout_now().control("btnGreet").shown == (140, 45, 80, 25)  # (360 - 80) / 2
+
+
+def test_aligning_what_is_already_aligned_changes_nothing(designer):
+    panel, editor = designer()
+    panel.canvas.select(["nameBox", "btnGreet"])
+    assert panel.align_selected("left")
+    assert editor.toPlainText() == GREETER
+    assert not editor.document().isUndoAvailable()
