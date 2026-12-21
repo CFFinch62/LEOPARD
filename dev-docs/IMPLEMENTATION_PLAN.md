@@ -78,10 +78,10 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE is rebuilt in `dist/LeopardIDE/` (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built; the owner installed it and tried the designer by hand on 2026-12-21 ("it seems to work fine"). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE is rebuilt in `dist/LeopardIDE/` (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
-| **Next concrete action** | Owner to try the designer by hand in `leopard-ide` (Designer button or `F7`), on `examples/greeter.lep` and on a new empty program, and report what does not feel right. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
+| **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
 
 *Phases 0–12 were complete and closed out as of 2026-07-31 (see git history / prior entries in
 this table for that snapshot). Phase 13 (2026-08-03) retired `text window`/`graphics window` as
@@ -937,8 +937,9 @@ result (button click gave "Hello, Chuck!").
 
 **Not done, and known limits:**
 
-- [ ] `[manual]` Nobody has used the designer with a real mouse on a real display. Everything
-      above was verified headlessly and by screenshots.
+- [x] `[manual]` The owner used the designer with a real mouse on a real display, from the
+      installed 0.7.0 `.deb`, on 2026-12-21: "it seems to work fine". No list of what was
+      exercised; everything above was otherwise verified headlessly and by screenshots.
 - [ ] No copy/paste of controls, no align/space-evenly commands, no tab-order editor, no
       z-order commands (order is declaration order).
 - [ ] The menu editor rewrites `menu` blocks whole, so a comment inside one is lost when the
