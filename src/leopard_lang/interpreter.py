@@ -24,7 +24,8 @@ from . import ast_nodes as ast
 from . import builtins_core
 from . import builtins_files
 from .environment import Environment
-from .errors import LeopardRuntimeError, describe_type
+from .errors import LeopardError, LeopardRuntimeError, describe_type
+from .modules import MAIN_KEY, NO_LOADER_MESSAGE, ModuleLoader, circular_message, in_file
 
 # Reserved words that name GUI-only builtins (Phase 4+ implements these) — calling
 # them from a bare (no-window) script gets a clear "not yet" error rather than a
@@ -53,6 +54,21 @@ class _ReturnSignal(Exception):
         self.value = value
 
 
+class Module:
+    """A file brought in with `use` (GRAMMAR.md §18): its own functions and its own
+    top-level variables, reached from the using file as `name.function(...)` and
+    `name.variable`."""
+
+    leo_is_module = True  # errors.describe_type() names it without importing this module
+
+    def __init__(self, key: str, env: Environment):
+        self.key = key
+        self.env = env
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<module {self.key}>"
+
+
 class Interpreter:
     def __init__(
         self,
@@ -60,11 +76,16 @@ class Interpreter:
         gui_builtins: Optional[dict] = None,
         gui_methods: Any = None,
         script_args: Optional[list[str]] = None,
+        module_loader: Optional[ModuleLoader] = None,
     ):
-        self.globals = Environment()
-        for const_name, const_value in builtins_core.CONSTANTS.items():
-            self.globals.set(const_name, const_value)
-        self.functions: dict[str, ast.FunctionDecl] = {}
+        self.globals = self._new_file_scope()
+        # The main program's functions. Each module has its own table, on its own
+        # file scope (environment.py); a bare-name call looks in the table of the
+        # file the call is written in.
+        self.functions: dict[str, ast.FunctionDecl] = self.globals.functions
+        self.module_loader = module_loader
+        self._modules: dict[str, Module] = {}
+        self._loading: list[str] = [MAIN_KEY]
         self._loop_depth = 0
         # `_exec`/`_eval` dispatch on AST node type millions of times in a hot loop;
         # caching the resolved bound method per type (populated lazily, on first
@@ -81,12 +102,79 @@ class Interpreter:
         # (LANGUAGE_ROADMAP.md §6) — exposed to the program via command_line_args().
         self.script_args: list[str] = list(script_args) if script_args else []
 
+    @staticmethod
+    def _new_file_scope() -> Environment:
+        env = Environment()
+        for const_name, const_value in builtins_core.CONSTANTS.items():
+            env.set(const_name, const_value)
+        return env
+
+    # -- modules (GRAMMAR.md §18) ---------------------------------------------
+
+    def load_uses(self, program: ast.Program, env: Environment, key: str = MAIN_KEY) -> None:
+        """Bring in every file `program` uses, binding each to its name in `env`.
+
+        Called before anything else in the file runs. A module is loaded once however
+        many files use it; its top-level statements run at that moment, in its own
+        scope.
+        """
+        for use in program.uses:
+            if self.module_loader is None:
+                raise LeopardRuntimeError(use.line, NO_LOADER_MESSAGE)
+            env.set(use.name, self._load_module(ModuleLoader.resolve(key, use.path), use.line, key))
+
+    def _load_module(self, key: str, line: int, importer_key: str) -> Module:
+        module = self._modules.get(key)
+        if module is not None:
+            return module
+        if key in self._loading:
+            raise LeopardRuntimeError(line, circular_message(self._loading, key))
+        program = self.module_loader.parse(key, line, importer_key)
+        module = Module(key, self._new_file_scope())
+        self._loading.append(key)
+        try:
+            self.load_uses(program, module.env, key)
+            for stmt in program.body:
+                if isinstance(stmt, ast.FunctionDecl):
+                    module.env.functions[stmt.name] = stmt
+            for stmt in program.body:
+                if not isinstance(stmt, ast.FunctionDecl):
+                    self._exec(stmt, module.env)
+        except LeopardError as exc:
+            raise in_file(exc, key)
+        finally:
+            self._loading.pop()
+        self._modules[key] = module
+        return module
+
+    def _module_value(self, module: Module, name: str, line: int) -> Any:
+        if name in module.env.values:
+            return module.env.values[name]
+        if name in module.env.functions:
+            raise LeopardRuntimeError(line, f"'{name}' in '{module.key}' is a function — call it with ( )")
+        raise LeopardRuntimeError(line, f"'{module.key}' has nothing named '{name}'")
+
+    def _call_module_function(self, module: Module, name: str, args: list, line: int) -> Any:
+        decl = module.env.functions.get(name)
+        if decl is None:
+            if name in module.env.values:
+                raise LeopardRuntimeError(line, f"'{name}' in '{module.key}' is a variable, not a function")
+            raise LeopardRuntimeError(line, f"'{module.key}' has no function named '{name}'")
+        if len(args) != len(decl.params):
+            # Raised here, not inside the call, so it is reported on the caller's line.
+            self._check_arg_count(decl, args, line)
+        try:
+            return self._call_function(decl, args, line, module.env)
+        except LeopardError as exc:
+            raise in_file(exc, module.key)
+
     def run(self, program: ast.Program) -> None:
         if program.window is not None:
             raise LeopardRuntimeError(
                 program.window.line,
                 "this program declares a window, which needs the GUI runtime (not available yet)",
             )
+        self.load_uses(program, self.globals)
         for stmt in program.body:
             if isinstance(stmt, ast.FunctionDecl):
                 self.functions[stmt.name] = stmt
@@ -134,9 +222,15 @@ class Interpreter:
                 )
             obj[index - 1] = self._eval(stmt.value, env)
             return
-        if self.gui_properties is not None and isinstance(target, ast.PropertyAccess):
+        if isinstance(target, ast.PropertyAccess):
             obj = self._eval(target.obj, env)
-            if self.gui_properties.is_gui_object(obj):
+            if type(obj) is Module:
+                raise LeopardRuntimeError(
+                    stmt.line,
+                    f"cannot change '{target.name}' in '{obj.key}' from another file — "
+                    "give that file a function that changes it",
+                )
+            if self.gui_properties is not None and self.gui_properties.is_gui_object(obj):
                 value = self._eval(stmt.value, env)
                 self.gui_properties.set(obj, target.name, value, stmt.line)
                 return
@@ -399,22 +493,25 @@ class Interpreter:
         obj = self._eval(expr.obj, env)
         if isinstance(obj, (list, str)) and expr.name == "length":
             return len(obj)
+        if type(obj) is Module:
+            return self._module_value(obj, expr.name, expr.line)
         if self.gui_properties is not None and self.gui_properties.is_gui_object(obj):
             return self.gui_properties.get(obj, expr.name, expr.line)
         raise LeopardRuntimeError(expr.line, f"'.{expr.name}' needs a GUI control (not available yet)")
 
     def _eval_Call(self, expr: ast.Call, env: Environment) -> Any:
-        if isinstance(expr.callee, ast.PropertyAccess) and expr.callee.name == "add":
-            obj = self._eval(expr.callee.obj, env)
-            if not isinstance(obj, list):
-                raise LeopardRuntimeError(expr.line, f"'.add()' needs a list, not {describe_type(obj)}")
-            if len(expr.args) != 1:
-                raise LeopardRuntimeError(expr.line, "'.add()' takes exactly one argument")
-            obj.append(self._eval(expr.args[0], env))
-            return None
-
         if isinstance(expr.callee, ast.PropertyAccess):
             obj = self._eval(expr.callee.obj, env)
+            if type(obj) is Module:
+                args = [self._eval(a, env) for a in expr.args]
+                return self._call_module_function(obj, expr.callee.name, args, expr.line)
+            if expr.callee.name == "add":
+                if not isinstance(obj, list):
+                    raise LeopardRuntimeError(expr.line, f"'.add()' needs a list, not {describe_type(obj)}")
+                if len(expr.args) != 1:
+                    raise LeopardRuntimeError(expr.line, "'.add()' takes exactly one argument")
+                obj.append(self._eval(expr.args[0], env))
+                return None
             if self.gui_methods is not None and self.gui_methods.is_gui_object(obj):
                 args = [self._eval(a, env) for a in expr.args]
                 return self.gui_methods.call(obj, expr.callee.name, args, expr.line)
@@ -428,8 +525,9 @@ class Interpreter:
         name = expr.callee.name
         args = [self._eval(a, env) for a in expr.args]
 
-        if name in self.functions:
-            return self._call_function(self.functions[name], args, expr.line)
+        functions = env.functions
+        if name in functions:
+            return self._call_function(functions[name], args, expr.line, env.root)
         if name == "command_line_args":
             if args:
                 raise LeopardRuntimeError(expr.line, "'command_line_args()' takes no arguments")
@@ -446,13 +544,18 @@ class Interpreter:
             raise LeopardRuntimeError(expr.line, f"'{name}' is a variable, not a function")
         raise LeopardRuntimeError(expr.line, f"'{name}' is not defined")
 
-    def _call_function(self, decl: ast.FunctionDecl, args: list, line: int) -> Any:
+    def _check_arg_count(self, decl: ast.FunctionDecl, args: list, line: int) -> None:
         if len(args) != len(decl.params):
             plural = "argument" if len(decl.params) == 1 else "arguments"
             raise LeopardRuntimeError(
                 line, f"'{decl.name}' expects {len(decl.params)} {plural}, got {len(args)}"
             )
-        call_env = Environment(parent=self.globals)
+
+    def _call_function(self, decl: ast.FunctionDecl, args: list, line: int, file_scope: Environment) -> Any:
+        """Call `decl` with `file_scope` — the top-level scope of the file it is
+        written in — as what its body sees outside its own variables."""
+        self._check_arg_count(decl, args, line)
+        call_env = Environment(parent=file_scope)
         for param, value in zip(decl.params, args):
             call_env.set(param, value)
         try:
@@ -505,5 +608,9 @@ class Interpreter:
         return type(left) is type(right) and left == right
 
 
-def interpret(program: ast.Program, script_args: Optional[list[str]] = None) -> None:
-    Interpreter(script_args=script_args).run(program)
+def interpret(
+    program: ast.Program,
+    script_args: Optional[list[str]] = None,
+    module_loader: Optional[ModuleLoader] = None,
+) -> None:
+    Interpreter(script_args=script_args, module_loader=module_loader).run(program)

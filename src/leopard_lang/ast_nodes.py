@@ -6,7 +6,7 @@ report line numbers the same way Phase 1/2's syntax errors do (GRAMMAR.md status
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Union
 
 
@@ -33,9 +33,19 @@ class WindowDecl:
 
 
 @dataclass
+class UseDecl:
+    """`use "helpers.lep" [as name]` (GRAMMAR.md §18)."""
+
+    path: str
+    name: str
+    line: int
+
+
+@dataclass
 class Program:
     window: Optional[WindowDecl]
     body: list[Stmt]  # populated only for bare (no-window) scripts
+    uses: list[UseDecl] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

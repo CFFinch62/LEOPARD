@@ -25,6 +25,7 @@ For build status, phase checklists, and where implementation currently stands, s
 16. **`LANGUAGE_ROADMAP.md`'s stdlib/control-flow gaps are being closed, one category at a time** (in progress): math functions, `random`/`random_int`, a full string toolkit (`upper`/`lower`/`trim`/`contains`/`index_of`/`replace`/`starts_with`/`ends_with`/`substring`/`left`/`right`/`reverse`/`chr`), list functions (`sort`/`remove_at`/`sum`/`shuffle`/`choice`, plus `contains`/`index_of`/`reverse`/`min`/`max` shared with strings/numbers), and three new control-flow forms — `for var in list:` (for-each), `do: ... until condition` (post-test loop), and `switch value: case ...: default: ...` (multi-way branch) — all added below in §5/§9/§12. `../user-docs/LANGUAGE_SPEC.md` is the authoritative, kept-current reference for every builtin's exact signature; this section only records the shape of the decisions. `sign(n)` was the one roadmap item deliberately skipped.
 
 17. **Leopard can talk to serial ports and networks** (Phase 17): four non-visual *components* — `serialport` (send and receive), `tcpclient` and `udplistener` (receive only), and `timer` — declared like controls but with no caption or geometry (`serialport as gps`), used through properties/methods, and driven by three new parameterless events: `on receive` (once per received line, read back via `.line`), `on disconnect`, and `on tick`. Communication failures are *reported* (`.open()` → true/false, `.last_error`) rather than raised, because there's no way to catch an error (§16) and an unplugged cable isn't a program bug. Windows only; no blocking reads and no `sleep`, since either would freeze the window — a `timer` covers "later"/"every so often". See §17.
+18. **A program can be made of more than one file** (Phase 18): `use "helpers.lep"` at the top of a file brings in another file's functions and top-level variables, reached as `helpers.name(...)` / `helpers.name`. A used file (a *module*) holds code only — it cannot have a window, so a program still has exactly one. Each file's functions and variables are its own; nothing is shared by accident. See §18.
 
 Everything below builds on those calls. Nothing here is final — flag anything that should change.
 
@@ -56,6 +57,8 @@ window "My App", 500, 400:
 ```
 
 `title, width, height` collapses the original's separate `window title` / `window size` sub-blocks into one header line.
+
+Either shape may begin with `use` lines (§18), which bring in other files. A file brought in that way is always the second shape: a plain script, never a `window`.
 
 ---
 
@@ -466,7 +469,7 @@ window "Greeter", 360, 160:
 
 Consolidated list of everything that can't be used as a variable, function, or control name, now that the vocabulary has grown past the point of keeping this in your head:
 
-`window`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`, `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`, `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`, `click`, `change`, `select`, `close`, `mousemove`, `receive`, `disconnect`, `tick`
+`window`, `use`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`, `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`, `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`, `click`, `change`, `select`, `close`, `mousemove`, `receive`, `disconnect`, `tick`
 
 Plus the component-declaration keywords from Section 17 (`serialport`, `tcpclient`, `udplistener`, `timer`), the control-declaration keywords from Section 7 (`textbox`, `textedit`, `label`, `button`, `bmpbutton`, `listbox`, `combobox`, `radiobutton`, `checkbox`, `groupbox`, `graphics`), every turtle-graphics command from Section 10 (`up`, `down`, `home`, `go`, `goto`, `place`, `turn`, `north`, `fill`, `pen`, `size`, `font`, `text`, `backcolor`, `box`, `boxfilled`, `circle`, `circlefilled`, `ellipse`, `ellipsefilled`, `polygon`, `polygonfilled`, `drawbmp`), and every builtin from Section 12 (see `../user-docs/LANGUAGE_SPEC.md` §16 for the full, current, generated-from-source list — it's long enough now that this document doesn't duplicate it name-by-name).
 
@@ -511,7 +514,8 @@ immediately**, at the exact statement that caused it. A Leopard program cannot r
 error, catch one, or continue past one; the only way to avoid one is to check for the risky
 condition *before* it happens.
 
-Two categories, both reported the same way — `Line N: message` (status #8):
+Two categories, both reported the same way — `Line N: message` (status #8), or
+`In helpers.lep, line N: message` when the line is in a file brought in with `use` (§18):
 
 - **Syntax errors** are caught while parsing, before a single statement has run. E.g.
   `Line 12: expected ':' after 'if' condition`.
@@ -607,3 +611,77 @@ Decisions:
 - **Helpers** (§12 builtins, no GUI needed): `hex`/`from_hex`, `bit_and`/`bit_or`/`bit_xor`,
   `nmea_checksum`, `nmea_valid` (never raises — it's meant for untrusted received text). String
   literals gained `\r` and `\t` escapes. `list_serial_ports()` is GUI-only.
+
+---
+
+## 18. Modules: programs made of more than one file
+
+*(Phase 18. `../user-docs/LANGUAGE_SPEC.md` §18 is the user-facing reference; this section records
+the rules and why they are what they are.)*
+
+```
+use "shapes.lep"
+use "lib/geometry.lep" as geo
+
+print shapes.area(3, 4)
+print geo.half_circle()
+print shapes.sides
+```
+
+**The `use` line.** `use "<path>" [as <name>]`, one per line, and only at the very top of a file:
+before the `window` header, before any other statement. Anywhere else it is a syntax error. The
+rule is deliberately rigid — a reader finds everything a file depends on in one place, and there is
+no question of *when* a file is loaded.
+
+- The path is relative to **the file the `use` line is written in**, with `/` between folders (`\`
+  is accepted and means the same). `.lep` is added if it is left off.
+- The name defaults to the file's name without `.lep`. If that is not usable as a name (it has a
+  space or a dash, or it is a reserved word such as `log.lep`), the parser says so and asks for
+  `as`. Two `use` lines in one file may not give the same name.
+
+**A module is a plain script.** It may contain functions, top-level statements and its own `use`
+lines. It may not contain a `window` (one window per program is unchanged, and controls, menus and
+event handlers only exist inside a window). Its top-level statements run **once**, when it is first
+loaded, however many files use it — that is where a module sets up its own variables. All `use`
+lines of a file are loaded, in order, before anything else in that file runs.
+
+**What the using file sees.** A value of type *module*, bound to the name. Only two things can be
+done with it:
+
+- `name.function(args)` — call one of its functions. Parentheses are required; the no-parentheses
+  command form (§12) is for bare names only.
+- `name.variable` — read one of its top-level variables.
+
+Assigning `name.variable = ...` is an error: a module's variables are changed only by the module's
+own code. (As everywhere in Leopard, a function cannot rebind a top-level variable by assignment,
+§3 — so a module that keeps state keeps it in a list and changes the list's items.)
+
+**Each file is its own world.** A file's functions and top-level variables belong to it:
+
+- Inside a module, calling another of its own functions is a plain call, `rounded(n)`, exactly as
+  in a single-file program. It never reaches a same-named function of the main program or of
+  another module, and the main program's `area` and a module's `area` do not collide.
+- A module's functions read the module's own top-level variables, never the main program's. A
+  module cannot see the main program at all — not its variables, not its controls. To act on a
+  control, the main program passes what is needed as arguments and uses what comes back.
+- Builtins (§12) are the same everywhere. In a window program a module may call `notice`, `ask`
+  and the rest; in a bare script they fail there as they would in the main file.
+
+**Errors.** A file that cannot be found is an error on the `use` line. Two files that use each
+other, directly or through others, are an error that names the circle
+(`a.lep -> b.lep -> a.lep`). A syntax or runtime error inside a module is reported with that
+file's name and its own line number: `In shapes.lep, line 7: division by zero` (§16). The main
+program's errors keep the plain `Line N:` form.
+
+**Running, checking, building.**
+
+- `leopard run` and the IDE look for used files starting from the main file's folder. The IDE needs
+  the program to have been saved, since an unsaved program has no folder.
+- `leopard check` checks the used files too.
+- `leopard build` embeds every used file in the executable, so it is still one file that needs
+  nothing beside it.
+
+**Not included, on purpose.** No window in a module (the owner's decision, 2026-12-21). No way to
+pick out single names (`from x use y`), no wildcard import into the using file's own names, no
+private/public marking, no search path or installed packages: a `use` line always names a file by
+where it is.

@@ -1,0 +1,4 @@
+use "angles.lep"
+
+function half_circle():
+    return angles.quarter() * 2

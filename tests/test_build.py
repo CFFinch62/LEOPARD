@@ -1,11 +1,12 @@
 import subprocess
+import sys
 
 import pytest
 
 pytest.importorskip("PyInstaller")
 
 from leopard_lang.build import compile_file, compile_program  # noqa: E402
-from leopard_lang.errors import LeopardSyntaxError  # noqa: E402
+from leopard_lang.errors import LeopardError, LeopardSyntaxError  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +116,75 @@ def test_compile_file_reads_source_and_defaults_name_to_stem(tmp_path, monkeypat
     assert call["args"][call["args"].index("--name") + 1] == "greeter"
 
 
+
+# ---------------------------------------------------------------------------
+# Programs that bring in other files with `use` (GRAMMAR.md §18): the used
+# files are embedded in the launcher, so the executable needs none of them.
+# ---------------------------------------------------------------------------
+
+
+def _write_two_file_program(folder):
+    (folder / "lib").mkdir()
+    (folder / "lib" / "shapes.lep").write_text(
+        'use "units.lep"\n\nfunction area(w, h):\n    return str(w * h) & units.name()\n', encoding="utf-8"
+    )
+    (folder / "lib" / "units.lep").write_text('function name():\n    return " m2"\n', encoding="utf-8")
+    script = folder / "rooms.lep"
+    script.write_text('use "lib/shapes.lep"\n\nprint shapes.area(3, 4)\n', encoding="utf-8")
+    return script
+
+
+def test_used_files_are_embedded_and_the_launcher_runs_without_them(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    compile_file(_write_two_file_program(source_dir), tmp_path / "out")
+
+    (call,) = calls
+    assert "'lib/shapes.lep'" in call["launcher_source"]
+    assert "'lib/units.lep'" in call["launcher_source"]
+
+    # Run the generated launcher somewhere the .lep files are not: it must carry them.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    launcher = elsewhere / "launcher.py"
+    launcher.write_text(call["launcher_source"], encoding="utf-8")
+    result = subprocess.run([sys.executable, str(launcher)], capture_output=True, text=True, cwd=elsewhere, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "12 m2\n", "")
+
+
+def test_a_program_with_no_use_lines_embeds_an_empty_table(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    compile_program("x = 1\n", "myprog", tmp_path)
+    assert "MODULES = {}" in calls[0]["launcher_source"]
+
+
+def test_a_missing_used_file_fails_before_invoking_pyinstaller(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    script = tmp_path / "main.lep"
+    script.write_text('use "gone.lep"\n', encoding="utf-8")
+    with pytest.raises(LeopardError, match="cannot find the file 'gone.lep'"):
+        compile_file(script, tmp_path / "out")
+    assert calls == []
+
+
+def test_a_broken_used_file_fails_naming_that_file(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    (tmp_path / "m.lep").write_text("x = = 1\n", encoding="utf-8")
+    script = tmp_path / "main.lep"
+    script.write_text('use "m.lep"\n', encoding="utf-8")
+    with pytest.raises(LeopardSyntaxError) as info:
+        compile_file(script, tmp_path / "out")
+    assert info.value.file == "m.lep"
+    assert calls == []
+
+
+def test_source_with_a_use_line_but_no_folder_cannot_be_built(tmp_path, monkeypatch):
+    calls = _capture_launcher(monkeypatch)
+    with pytest.raises(LeopardError, match="saved to a file first"):
+        compile_program('use "m.lep"\n', "myprog", tmp_path)
+    assert calls == []
+
 # ---------------------------------------------------------------------------
 # One real, slow, end-to-end build: proves the mechanism genuinely produces a
 # working standalone executable, not just correctly-shaped PyInstaller args.
@@ -139,3 +209,16 @@ def test_real_bare_script_compiles_and_runs_standalone(tmp_path):
     result = subprocess.run([str(exe_path)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0
     assert output_path.read_text() == "720"
+
+
+@pytest.mark.slow
+def test_real_two_file_program_compiles_and_runs_standalone(tmp_path):
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    exe_path = compile_file(_write_two_file_program(source_dir), tmp_path / "out")
+    assert exe_path.exists()
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    result = subprocess.run([str(exe_path)], capture_output=True, text=True, cwd=elsewhere, timeout=60)
+    assert (result.returncode, result.stdout) == (0, "12 m2\n")

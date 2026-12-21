@@ -20,6 +20,15 @@ class Environment:
     def __init__(self, parent: Optional["Environment"] = None):
         self.parent = parent
         self.values: dict[str, Any] = {}
+        # The file-level scope this one belongs to, and that file's functions
+        # (GRAMMAR.md §18): the main program and each module have their own, so a
+        # function's bare-name calls and global reads stay inside its own file.
+        if parent is None:
+            self.root: "Environment" = self
+            self.functions: dict[str, Any] = {}
+        else:
+            self.root = parent.root
+            self.functions = parent.functions
 
     def get(self, name: str, line: int) -> Any:
         env: Optional["Environment"] = self

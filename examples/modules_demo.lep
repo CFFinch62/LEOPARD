@@ -1,0 +1,32 @@
+# Modules — a program made of more than one file.
+#
+# A `use` line brings in another .lep file's functions and values. They are
+# reached through the file's name and a dot: shapes.area(...), shapes.pi_ish.
+# `use` lines always come first in a file, before anything else.
+#
+# This program uses modules_shapes.lep, which sits beside it in this folder.
+# `as shapes` gives it a shorter name; without it the name would be the
+# file's own, modules_shapes.
+
+use "modules_shapes.lep" as shapes
+
+width = 4
+height = 2.5
+
+print "A " & str(width) & " by " & str(height) & " room:"
+print "  floor area: " & str(shapes.area(width, height))
+print "  skirting:   " & str(shapes.perimeter(width, height))
+
+print "A round table " & str(1.2) & " across:"
+print "  top area:   " & str(shapes.circle_area(1.2 / 2))
+
+# A module's top-level variables can be read the same way (but only the
+# module's own functions can change them).
+print "Shapes this module knows: " & join(shapes.known_shapes, ", ")
+
+# This program has its own function called `area` too. The two never collide:
+# a file's functions belong to that file.
+function area(w, h):
+    return "not the module's area"
+
+print area(1, 1)

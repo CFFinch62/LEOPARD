@@ -1,0 +1,5 @@
+use "shapes.lep"
+use "lib/geometry.lep"
+
+print shapes.area(3, 4)
+print geometry.half_circle()

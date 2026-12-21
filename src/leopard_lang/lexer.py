@@ -33,9 +33,10 @@ _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
 class _LineScanner:
     """Tokenizes the code portion of one physical line (indentation already stripped)."""
 
-    def __init__(self, text: str, line: int):
+    def __init__(self, text: str, line: int, offset: int = 0):
         self.text = text
         self.line = line
+        self.offset = offset  # width of the indentation stripped before `text`
         self.pos = 0
         self.length = len(text)
 
@@ -87,7 +88,7 @@ class _LineScanner:
             chars.append(ch)
             self.pos += 1
         lexeme = self.text[start : self.pos]
-        return Token(TokenType.STRING, lexeme, "".join(chars), self.line)
+        return Token(TokenType.STRING, lexeme, "".join(chars), self.line, self.offset + start)
 
     def _scan_number(self) -> Token:
         start = self.pos
@@ -106,7 +107,7 @@ class _LineScanner:
                 self.pos += 1
         lexeme = self.text[start : self.pos]
         value: float | int = float(lexeme) if is_float else int(lexeme)
-        return Token(TokenType.NUMBER, lexeme, value, self.line)
+        return Token(TokenType.NUMBER, lexeme, value, self.line, self.offset + start)
 
     def _scan_word(self) -> Token:
         start = self.pos
@@ -114,33 +115,34 @@ class _LineScanner:
             self.pos += 1
         lexeme = self.text[start : self.pos]
         tok_type = KEYWORDS.get(lexeme, TokenType.IDENTIFIER)
-        return Token(tok_type, lexeme, lexeme, self.line)
+        return Token(tok_type, lexeme, lexeme, self.line, self.offset + start)
 
     def _scan_operator(self) -> Token:
+        col = self.offset + self.pos
         two = self.text[self.pos : self.pos + 2]
         if two == "<>":
             self.pos += 2
-            return Token(TokenType.NEQ, two, None, self.line)
+            return Token(TokenType.NEQ, two, None, self.line, col)
         if two == "<=":
             self.pos += 2
-            return Token(TokenType.LE, two, None, self.line)
+            return Token(TokenType.LE, two, None, self.line, col)
         if two == ">=":
             self.pos += 2
-            return Token(TokenType.GE, two, None, self.line)
+            return Token(TokenType.GE, two, None, self.line, col)
 
         ch = self.text[self.pos]
         if ch == "<":
             self.pos += 1
-            return Token(TokenType.LT, ch, None, self.line)
+            return Token(TokenType.LT, ch, None, self.line, col)
         if ch == ">":
             self.pos += 1
-            return Token(TokenType.GT, ch, None, self.line)
+            return Token(TokenType.GT, ch, None, self.line, col)
         if ch == "=":
             self.pos += 1
-            return Token(TokenType.EQ, ch, None, self.line)
+            return Token(TokenType.EQ, ch, None, self.line, col)
         if ch in _SINGLE_CHAR_OPERATORS:
             self.pos += 1
-            return Token(_SINGLE_CHAR_OPERATORS[ch], ch, None, self.line)
+            return Token(_SINGLE_CHAR_OPERATORS[ch], ch, None, self.line, col)
 
         raise LeopardSyntaxError(self.line, f"unexpected character {ch!r}")
 
@@ -175,7 +177,7 @@ def tokenize(source: str) -> list[Token]:
             if indent_stack[-1] != indent_width:
                 raise LeopardSyntaxError(lineno, "unindent does not match any outer indentation level")
 
-        tokens.extend(_LineScanner(rest, lineno).scan())
+        tokens.extend(_LineScanner(rest, lineno, len(prefix)).scan())
         tokens.append(Token(TokenType.NEWLINE, "", None, lineno))
 
     final_line = len(lines) + 1

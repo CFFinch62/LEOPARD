@@ -27,6 +27,7 @@ from leopard_ide.app.themes import SyntaxColors
 from leopard_lang.errors import LeopardError
 from leopard_lang.interpreter import interpret
 from leopard_lang.lexer import tokenize
+from leopard_lang.modules import ModuleLoader
 from leopard_lang.parser import parse
 from leopard_lang.tokens import KEYWORDS
 
@@ -160,12 +161,16 @@ class LeopardLanguageProvider(LanguageProvider):
     ) -> Optional[QSyntaxHighlighter]:
         return LeopardHighlighter(document, syntax_colors)
 
-    def run(self, source: str, terminal: "TerminalPane") -> None:
+    def run(self, source: str, terminal: "TerminalPane", source_path: Optional[Path] = None) -> None:
         try:
             program = parse(tokenize(source))
         except LeopardError as exc:
             terminal.write(f"{exc}\n")
             return
+        # Files brought in with `use` are looked for beside the saved file; a
+        # program that has never been saved has no such place (the interpreter
+        # says so if it has a `use` line).
+        loader = ModuleLoader.from_directory(source_path.parent) if source_path is not None else None
 
         try:
             if program.window is not None:
@@ -175,6 +180,7 @@ class LeopardLanguageProvider(LanguageProvider):
                     program,
                     existing_app=QApplication.instance(),
                     on_error=lambda exc: terminal.write(f"{exc}\n"),
+                    module_loader=loader,
                 )
             else:
                 stdout = _TerminalStdout(terminal)
@@ -182,7 +188,7 @@ class LeopardLanguageProvider(LanguageProvider):
                 old_stdout, sys.stdout = sys.stdout, stdout
                 old_stdin, sys.stdin = sys.stdin, stdin
                 try:
-                    interpret(program)
+                    interpret(program, module_loader=loader)
                 finally:
                     stdout.flush()
                     sys.stdout = old_stdout
@@ -191,7 +197,14 @@ class LeopardLanguageProvider(LanguageProvider):
         except LeopardError as exc:
             terminal.write(f"{exc}\n")
 
-    def compile(self, source: str, name: str, output_dir: Path, terminal: "TerminalPane") -> None:
+    def compile(
+        self,
+        source: str,
+        name: str,
+        output_dir: Path,
+        terminal: "TerminalPane",
+        source_path: Optional[Path] = None,
+    ) -> None:
         # PyInstaller runs as a child process rather than in-process: a build takes
         # a minute or more, and running it on the IDE's own thread froze the window
         # with its log going to the IDE's (usually invisible) stderr. Here its
@@ -211,7 +224,10 @@ class LeopardLanguageProvider(LanguageProvider):
 
         work_dir = tempfile.TemporaryDirectory()
         try:
-            args, exe_path = prepare_build(source, name, output_dir, Path(work_dir.name))
+            args, exe_path = prepare_build(
+                source, name, output_dir, Path(work_dir.name),
+                source_path.parent if source_path is not None else None,
+            )
         except LeopardError as exc:
             work_dir.cleanup()
             terminal.write(f"{exc}\n")

@@ -246,6 +246,56 @@ Call a function the same way anywhere: `greet("Chuck")`.
 
 ---
 
+## Splitting a program into files
+
+When a program grows, or when two programs need the same functions, put those
+functions in a file of their own and bring it in with `use`:
+
+```
+# shapes.lep
+function area(w, h):
+    return w * h
+```
+
+```
+# rooms.lep
+use "shapes.lep"
+
+print shapes.area(4, 2.5)
+```
+
+`use` lines go at the very top of the file, before anything else, including the
+`window` line. The other file's functions are then called through its name and a
+dot. If the file's name would not make a good name, give it one:
+
+```
+use "my helper functions.lep" as helpers
+```
+
+A file brought in this way is an ordinary script without a window. It keeps to
+itself: its functions can call each other and read its own variables, but they
+cannot see your main program's variables or controls. Hand them what they need
+as arguments:
+
+```
+use "shapes.lep"
+
+window "Room", 300, 120:
+    textbox as widthBox at 10, 10, 80, 24
+    textbox as heightBox at 100, 10, 80, 24
+    button "Area" as btnArea at 190, 10, 80, 24
+    label "" as resultLabel at 10, 50, 260, 24
+
+    on click btnArea:
+        resultLabel.text = str(shapes.area(num(widthBox.text), num(heightBox.text)))
+```
+
+If something goes wrong inside the other file, the message says which file:
+`In shapes.lep, line 3: ...`. Compiling (below) puts every file your program
+uses inside the one executable.
+
+---
+
 ## Lists
 
 Lists are 1-based — the first element is `list[1]`, not `list[0]`:
@@ -750,7 +800,7 @@ with one click: the **Build** toolbar button.
 
 - `LANGUAGE_SPEC.md` — the complete, precise language spec (every operator, every
   keyword, every builtin, with the exact rules).
-- **[Example curriculum](../examples/)** — twenty complete programs, one for
+- **[Example curriculum](../examples/)** — twenty-two complete programs, one for
   each major area covered above.
 - `IDE_GUIDE.md` — a full tour of the Leopard IDE itself, if you'd rather
   write in that than a plain text editor.

@@ -21,6 +21,7 @@ from .. import ast_nodes as ast
 from ..errors import LeopardRuntimeError
 from .components import list_serial_ports
 from ..interpreter import Interpreter
+from ..modules import ModuleLoader
 from .dialogs import build_gui_builtins
 from .methods import MethodDispatcher
 from .properties import PropertyDispatcher
@@ -33,6 +34,7 @@ def run_window(
     *,
     existing_app: Optional[QApplication] = None,
     on_error: Optional[Callable[[LeopardRuntimeError], None]] = None,
+    module_loader: Optional[ModuleLoader] = None,
 ) -> LeopardWindow:
     if program.window is None:
         raise LeopardRuntimeError(0, "run_window() needs a program with a window header")
@@ -45,7 +47,9 @@ def run_window(
     window.setWindowTitle(window_decl.title)
     window.resize(int(window_decl.width), int(window_decl.height))
 
-    interpreter = Interpreter(gui_properties=PropertyDispatcher(), gui_methods=MethodDispatcher())
+    interpreter = Interpreter(
+        gui_properties=PropertyDispatcher(), gui_methods=MethodDispatcher(), module_loader=module_loader
+    )
     interpreter.gui_builtins = build_gui_builtins(window)
     interpreter.gui_builtins.update(build_sound_builtins(window))
     interpreter.gui_builtins["list_serial_ports"] = list_serial_ports
@@ -56,6 +60,9 @@ def run_window(
         window.leo_error_reporter = lambda exc: print(exc, file=sys.stderr)
 
     try:
+        # Modules load after the dialogs/sound builtins exist, so a module's own
+        # top-level code and functions can use them like the main program does.
+        interpreter.load_uses(program, interpreter.globals)
         build_window_body(window_decl, interpreter, interpreter.globals, window)
     except BaseException:
         # A port opened by setup code before the error mustn't stay open in a host process.

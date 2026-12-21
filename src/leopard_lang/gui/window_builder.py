@@ -102,6 +102,15 @@ _CONTROL_FACTORIES = {
 }
 
 
+def make_control_widget(kind: str, caption: str | None, w: float, h: float) -> QWidget:
+    """The widget a `kind` declaration makes, unplaced and with no parent. The IDE's
+    designer draws its picture of a window with these, so it shows what will run."""
+    factory = _CONTROL_FACTORIES.get(kind)
+    if factory is None:
+        raise ValueError(f"unknown control kind '{kind}'")
+    return factory(caption, w, h)
+
+
 def _eval_geometry_number(interpreter: Interpreter, expr: ast.Expr, env: Environment, line: int, where: str):
     value = interpreter._eval(expr, env)
     if isinstance(value, bool) or not isinstance(value, (int, float)):

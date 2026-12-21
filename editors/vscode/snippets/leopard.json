@@ -7,6 +7,13 @@
     ],
     "description": "A window program — title, width, height"
   },
+  "Use": {
+    "prefix": "use",
+    "body": [
+      "use \"${1:helpers}.lep\"${0}"
+    ],
+    "description": "Bring in another .lep file's functions — goes at the very top of the file"
+  },
   "Function": {
     "prefix": "function",
     "body": [

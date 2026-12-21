@@ -44,14 +44,24 @@ class LanguageProvider(ABC):
         return None
 
     @abstractmethod
-    def run(self, source: str, terminal: "TerminalPane") -> None:
-        """Execute `source` (the active editor's full text), writing output to `terminal`."""
+    def run(self, source: str, terminal: "TerminalPane", source_path: Optional[Path] = None) -> None:
+        """Execute `source` (the active editor's full text), writing output to `terminal`.
+        `source_path` is the file the editor's text belongs to, or None if it has
+        never been saved — a language whose programs refer to neighbouring files
+        needs it to find them."""
 
     def handle_input(self, text: str, terminal: "TerminalPane") -> None:
         """Handle a line typed into the console's input field (e.g. forward to a REPL)."""
         terminal.write(f"> {text}")
 
-    def compile(self, source: str, name: str, output_dir: Path, terminal: "TerminalPane") -> None:
+    def compile(
+        self,
+        source: str,
+        name: str,
+        output_dir: Path,
+        terminal: "TerminalPane",
+        source_path: Optional[Path] = None,
+    ) -> None:
         """Compile `source` into a standalone executable named `name` under
         `output_dir`, writing progress/errors to `terminal`. Optional — the
         default reports that this language doesn't support compiling."""
@@ -65,6 +75,6 @@ class PlainTextLanguageProvider(LanguageProvider):
     def name(self) -> str:
         return "Plain Text"
 
-    def run(self, source: str, terminal: "TerminalPane") -> None:
+    def run(self, source: str, terminal: "TerminalPane", source_path: Optional[Path] = None) -> None:
         terminal.write(source)
         terminal.write("\n[Execution placeholder: implement LanguageProvider.run() for your language]\n")

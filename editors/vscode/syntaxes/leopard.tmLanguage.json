@@ -109,7 +109,7 @@
     "keyword_structure": {
       "comment": "`function` is caught by function_definition first, and `as` by as_binding; this covers a bare mention of either. The menu words live in keyword_control_widget instead -- they declare UI objects, like the other controls -- so that every reserved word still lands in exactly one category.",
       "name": "keyword.declaration.leopard",
-      "match": "\\b(window|function|as|at)\\b"
+      "match": "\\b(window|use|function|as|at)\\b"
     },
 
     "keyword_control_widget": {

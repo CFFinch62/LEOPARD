@@ -1,6 +1,6 @@
 # Leopard example programs
 
-Twenty-one complete, runnable programs, ordered as a curriculum — each one
+Twenty-two complete, runnable programs, ordered as a curriculum — each one
 introduces a specific part of the language, building on the ones before it.
 Open any of them in the Leopard IDE and click Run, or from a terminal:
 
@@ -25,6 +25,7 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 | 4 | [`04_functions.lep`](04_functions.lep) | Functions with and without `return`, recursion, and why a function can't mutate an outer variable by assigning to it |
 | 5 | [`05_lists.lep`](05_lists.lep) | Building, growing (`.add()`), iterating, replacing an item in place (`list[i] = value`), and rebuilding lists (there's still no in-place remove — see below) |
 | 6 | [`06_file_io.lep`](06_file_io.lep) | `write_file`/`append_file`/`read_file`/`delete_file`/`make_dir`/`remove_dir`/`file_exists` |
+| 6b | [`modules_demo.lep`](modules_demo.lep) | A program made of two files: `use "modules_shapes.lep" as shapes`, calling the other file's functions and reading its variables through its name and a dot ([`modules_shapes.lep`](modules_shapes.lep) is the file it uses, not a program to run on its own) |
 
 ## Part 2 — Windows and controls
 

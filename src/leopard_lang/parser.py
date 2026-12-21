@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from . import ast_nodes as ast
 from .errors import LeopardSyntaxError
-from .tokens import Token, TokenType
+from .tokens import KEYWORDS, Token, TokenType
 
 CONTROL_DECL_TYPES = {
     TokenType.TEXTBOX,
@@ -206,14 +206,42 @@ class Parser:
     # -- program shape (GRAMMAR.md §2) ---------------------------------------
 
     def parse_program(self) -> ast.Program:
+        uses = self._parse_uses()
         window = self._parse_window_header_if_present()
         if window is not None:
             self._skip_blank_newlines()
             self._expect(TokenType.EOF, "expected end of file after the program's window block")
-            return ast.Program(window=window, body=[])
+            return ast.Program(window=window, body=[], uses=uses)
 
         body = self._parse_statements_until(TokenType.EOF)
-        return ast.Program(window=None, body=body)
+        return ast.Program(window=None, body=body, uses=uses)
+
+    def _parse_uses(self) -> list[ast.UseDecl]:
+        """The `use "file.lep" [as name]` lines that open a file (GRAMMAR.md §18)."""
+        uses: list[ast.UseDecl] = []
+        self._skip_blank_newlines()
+        while self._check(TokenType.USE):
+            line = self._advance().line
+            path_tok = self._expect(TokenType.STRING, "expected a quoted file name after 'use'")
+            if not path_tok.value.strip():
+                raise LeopardSyntaxError(line, "'use' needs a file name between the quotes")
+            if self._match(TokenType.AS):
+                name = self._expect(TokenType.IDENTIFIER, "expected a name after 'as'").lexeme
+            else:
+                stem = path_tok.value.replace("\\", "/").rsplit("/", 1)[-1]
+                name = stem[:-4] if stem.lower().endswith(".lep") else stem
+                if not name.isidentifier() or name in KEYWORDS:
+                    raise LeopardSyntaxError(
+                        line,
+                        f"'{name}' cannot be used as a name in a program — "
+                        f"give this file one with 'as', e.g. use \"{path_tok.value}\" as helpers",
+                    )
+            if any(other.name == name for other in uses):
+                raise LeopardSyntaxError(line, f"two 'use' lines both give the name '{name}'")
+            self._expect(TokenType.NEWLINE, "expected a new line after the 'use' line")
+            uses.append(ast.UseDecl(path=path_tok.value, name=name, line=line))
+            self._skip_blank_newlines()
+        return uses
 
     def _parse_window_header_if_present(self) -> ast.WindowDecl | None:
         line = self._peek().line
@@ -258,6 +286,10 @@ class Parser:
     # -- statement dispatch ---------------------------------------------------
 
     def _statement(self) -> ast.Stmt:
+        if self._check(TokenType.USE):
+            raise LeopardSyntaxError(
+                self._peek().line, "'use' lines must come first in the file, before anything else"
+            )
         if self._check(TokenType.IF):
             return self._if_statement()
         if self._check(TokenType.WHILE):

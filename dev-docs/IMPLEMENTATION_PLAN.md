@@ -77,11 +77,11 @@ the artificial limits and Windows-only dependencies.
 
 | | |
 |---|---|
-| **Active phase** | Phase 17 — Serial ports, networking, timers (complete, unverified with real hardware) |
-| **Active task** | None within this phase — `serialport` (send + receive), `tcpclient`/`udplistener` (receive only), `timer`, the `on receive`/`on disconnect`/`on tick` events, hex/bitwise/NMEA helpers, and clean handling of runtime errors inside event handlers are implemented, documented, and tested; `pytest` is green. Released as v0.6.0 (VS Code extension 0.2.0); v0.6.1 (`packaging/leopard-lang_0.6.1-1_all.deb`) fixes every `leopard build` GUI executable segfaulting at startup on the `.deb`'s system Qt 6.4; v0.6.2 (`packaging/leopard-lang_0.6.2-1_all.deb`) streams the IDE's Build log into the console instead of freezing the window — see Section 6. Serial was verified over a pseudo-terminal pair and TCP/UDP over loopback — never against a real GPS, USB-serial adapter, or NMEA multiplexer. |
-| **Last updated** | 2026-10-22 |
+| **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
+| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code `.vsix` and the PyInstaller-packaged IDE have not been rebuilt. Nothing from these phases is committed to git. |
+| **Last updated** | 2026-12-21 |
 | **Blockers** | None |
-| **Next concrete action** | User to run `examples/nmea_monitor.lep` and `examples/serial_terminal.lep` against real hardware / a real network feed, and report anything that doesn't behave. |
+| **Next concrete action** | Owner to try the designer by hand in `leopard-ide` (Designer button or `F7`), on `examples/greeter.lep` and on a new empty program, and report what does not feel right. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
 
 *Phases 0–12 were complete and closed out as of 2026-07-31 (see git history / prior entries in
 this table for that snapshot). Phase 13 (2026-08-03) retired `text window`/`graphics window` as
@@ -91,7 +91,9 @@ file can be parsed back into structured data. Phase 15 (2026-08-05) added `polyg
 turtle commands and used them (plus existing commands) to fix four issues, then two follow-up
 rounds of power-ups, in `examples/leopard-paint.lep`. Phase 16 (2026-08-05) added Leopard's first
 mouse support (`on mousemove`, `.mouse_x`/`.mouse_y`) and grid-size control — see Section 6's
-newest entries for the full rationale.*
+newest entries for the full rationale. Phase 17 (2026-09-14) added serial ports, TCP/UDP receive
+and timers. Phase 18 (2026-12-21) added modules; Phases 19 to 22 (2026-12-21) added the visual
+designer.*
 
 *(Whoever picks this up next: overwrite this table, don't append to it. It should always describe
 the present moment, not a history — history belongs in Section 6.)*
@@ -820,6 +822,133 @@ real hardware and real network feeds.
 
 ---
 
+### Phase 18 — Modules (`use "file.lep"`)
+
+Goal: let a program be made of more than one file. Owner's decisions (2026-12-21): a module holds
+code only (functions and top-level variables), never a window; Leopard stays one window per
+program. GRAMMAR.md §18 is the spec.
+
+- [x] `tokens.py`: `USE` keyword. `ast_nodes.py`: `UseDecl(path, name, line)`, `Program.uses`
+- [x] `parser.py`: `_parse_uses` (only at the top of a file; default name from the file name;
+      `as`; clear errors for an unusable or repeated name, and for `use` anywhere else)
+- [x] New `modules.py`: `ModuleLoader` (one key scheme, read from a folder or from an embedded
+      dict), `collect_modules` (every used file, checked, without running anything), `in_file`
+- [x] `environment.py`: every scope knows its file's top-level scope (`root`) and that file's
+      function table (`functions`)
+- [x] `interpreter.py`: `Module`, `load_uses`, `_load_module` (once per file, circle detection),
+      module calls and reads in `_eval_Call`/`_eval_PropertyAccess`, assignment refused;
+      `_call_function` takes the defining file's scope; a bare-name call looks in the table of
+      the file it is written in
+- [x] `errors.py`: `LeopardError.file`; `In helpers.lep, line N: ...` (main program unchanged)
+- [x] `gui/app_host.py`, `cli.py` (`run`, `check`), `build.py` (used files embedded in the
+      launcher), IDE (`LanguageProvider.run`/`compile` are given the editor's file path)
+- [x] `tests/test_modules.py` (47 tests), `tests/programs/modules/`, six more in `test_build.py`
+      including a real two-file PyInstaller build run from another folder
+- [x] Example: `examples/modules_demo.lep` with `examples/modules_shapes.lep`
+- [x] Docs: GRAMMAR.md status #18, §2, §14, §16, new §18; LANGUAGE_SPEC.md §2, §15, §16, §17, new
+      §18; LANGUAGE_GUIDE.md new section; `examples/README.md`
+- [x] VS Code extension source: `use` in its grammar and a snippet (`editors/vscode`). The `.vsix`
+      has not been rebuilt and its version (0.2.0) is unchanged
+- [ ] `[manual]` Run and Build a two-file program from the IDE, saved and unsaved
+- [x] Version bump to 0.7.0 (with Phases 19 to 22); rebuilt `.deb` (`packaging/leopard-lang_0.7.0-1_all.deb`)
+
+**Definition of Done:** `pytest` green; the example runs from any folder; a built two-file program
+runs with no `.lep` file beside it. **Not yet done:** the three unchecked boxes.
+
+---
+
+### Phase 19 — Visual designer: the source round-trip layer
+
+Goal: read a window's layout out of `.lep` text and write single changes back into it, with no
+user interface yet. The `.lep` source stays the only description of a window (owner's decision,
+2026-12-21: no separate layout file). This layer carries the designer's risk, so it was built and
+tested alone first. It is `src/leopard_lang/layout.py`, with no PyQt6 in it.
+
+- [x] `Token.col` (`tokens.py`, `lexer.py`): every token knows its column, so one token can be
+      replaced in place
+- [x] `read_layout(source)` → `WindowLayout`: the header, each control and component declaration
+      (`ControlItem`), each menu block (`MenuItemInfo` tree), each top-level
+      `name.property = value` statement in the window body, and each `on <event> name:` header,
+      all with their lines
+- [x] Literal geometry only: a control placed with an expression is `locked`, and changing its
+      geometry is refused. A property set from an expression is kept as its source text and
+      likewise refused
+- [x] Edits as `Edit(start, end, text)` lists, applied with `apply_edits`: `set_window`,
+      `set_geometry` (each number replaced on its own, spacing kept), `set_caption`, `add_control`,
+      `delete_control` (optionally with its handlers and its own property lines; `references()`
+      lists what else mentions it), `rename` (every use, not same-spelled `.properties`),
+      `set_property`, `remove_property`, `add_handler` (returns the line to put the cursor on)
+- [x] Untouched text stays byte-identical: comments, spacing, tabs, `\r\n` line endings
+- [x] `tests/test_layout.py` (199 tests): every program in `examples/` and `tests/programs/` reads
+      the same as the parser reads it; setting everything to its present value yields no edit;
+      moving a control changes one line and moving it back restores the file; renaming every
+      control there and back restores the file; each edit on its own; every result re-parsed
+
+Judgment calls: (1) a new handler's body is one `print` line, because a block cannot be empty in
+Leopard and there is no do-nothing statement; (2) the last statement of a window cannot be deleted,
+for the same reason; (3) a new control's name must not match any name written anywhere in the
+program, which is stricter than the language needs and cannot go wrong; (4) a property statement
+is added after the control's own existing ones, else after the last declaration.
+
+### Phase 20 — Visual designer: canvas and toolbox
+
+Built in `src/leopard_ide/app/designer/` (`preview.py`, `canvas.py`, `panel.py`).
+
+- [x] A Designer panel in the IDE beside the code editor (toolbar button, View menu, `F7`),
+      showing the window with its real widgets: `FormPreview` builds them with
+      `window_builder.make_control_widget` on a host that is never shown and photographs each
+      one, so the picture is what will run, the designer's clicks cannot reach a control, and the
+      IDE's theme does not repaint the window being designed
+- [x] Select, move, resize (eight handles, 5-pixel grid, `Alt` for free placing, rubber-band and
+      `Ctrl`-click multi-select, arrow-key nudging), delete, resize the window itself
+- [x] Toolbox of the control and component kinds; draw a new control, click to drop one, or
+      double-click the kind. Components and controls that cannot be placed sit in a tray
+- [x] Every change is made through the editor's text document (`panel.replace_text`: one edit
+      block over the part that differs): one undo history, and typing in the code view redraws
+      the design after a short pause
+- [x] A locked control is drawn where its expressions work out to (`layout._static_value`:
+      numbers, arithmetic and plainly-assigned variables only, nothing is run), selectable but
+      not movable
+- [x] A syntax error freezes the picture and names the line; a plain script says there is no
+      window; an empty program offers "Add a window"
+
+### Phase 21 — Visual designer: properties, rename, handlers
+
+- [x] Properties window (`properties.py`): name, caption, geometry, and the kind's `.property`
+      lines; the window's title and size when nothing is selected; component properties are
+      asked of the component itself, so the list cannot drift
+- [x] Rename with its uses; delete with a choice about its handlers, naming the other lines
+      that still use the control
+- [x] Double-click a control to go to, or create, its default event handler
+
+### Phase 22 — Visual designer: menu editor
+
+- [x] `layout.py`: `MenuSpec`, `menu_specs()`, `set_menus()` (blocks rewritten in place, renamed
+      entries renamed through the program, handlers of removed entries removed on request)
+- [x] `menu_editor.py`: a tree dialog to add, rename, reorder and delete menus, items,
+      check items, submenus and separators; opened from the panel's Menus button, the window's
+      context menu, or a double-click on its menu bar
+
+**Tests for phases 20 to 22:** `tests/test_designer.py` (57 tests) drives the panel with
+simulated mouse and keys under `QT_QPA_PLATFORM=offscreen`; `tests/test_layout.py` grew to 231.
+A scripted end-to-end check designed the Greeter from an empty file through the panel and ran the
+result (button click gave "Hello, Chuck!").
+
+**Not done, and known limits:**
+
+- [ ] `[manual]` Nobody has used the designer with a real mouse on a real display. Everything
+      above was verified headlessly and by screenshots.
+- [ ] No copy/paste of controls, no align/space-evenly commands, no tab-order editor, no
+      z-order commands (order is declaration order).
+- [ ] The menu editor rewrites `menu` blocks whole, so a comment inside one is lost when the
+      menus are changed.
+- [ ] A control cannot be placed *inside* a groupbox as its child: Leopard has no containers, a
+      groupbox is a frame drawn behind its neighbours.
+- [ ] The PyInstaller-packaged IDE (`LeopardIDE.spec`) and the VS Code `.vsix` are not rebuilt.
+      The `.deb` is (0.7.0-1), and the About box says 0.7.0.
+
+---
+
 ## 5. Testing strategy
 
 - **Phases 0–3** are fully headless — plain `pytest`, runnable in any sandbox, by any agent,
@@ -846,6 +975,39 @@ real hardware and real network feeds.
 
 *(Append-only, newest first. Anything that isn't already captured in GRAMMAR.md's status list but
 affects implementation goes here — file layout calls, library choices, judgment calls made mid-phase.)*
+
+- **2026-12-21** — Phases 19 to 22, the visual designer. Owner's call: the `.lep` source is the
+  layout; there is no form file. Judgment calls made while building it:
+  (1) The designer is a panel beside the editor, not a mode that replaces it, so code and design
+  are seen changing together and `MainWindow`'s assumption that every tab is a `CodeEditor`
+  stands.
+  (2) The canvas draws pictures of real widgets rather than hosting live ones (see Phase 20).
+  (3) The canvas changes nothing itself: it asks with signals, the panel edits the text, and the
+  picture is always rebuilt from the text. There is no second model to fall out of step.
+  (4) Before writing, the panel checks its layout still matches the editor's text exactly, and
+  re-reads the result of every edit before accepting it; a change that would produce text the
+  designer cannot read back is refused.
+  (5) `Token.col` was added to the lexer rather than re-scanning lines in the designer, so the
+  designer and the parser cannot disagree about where a token is.
+  (6) The grid is 5 pixels and is not yet a setting.
+
+- **2026-12-21** — Phase 18, modules. Owner's calls: a module is code only, and the designer that
+  follows keeps layout in the `.lep` source. Judgment calls made while building it:
+  (1) `use` lines only at the top of a file, so loading order is never a question.
+  (2) A module is reached only through its name and a dot; nothing is copied into the using
+  file's own names, so adding a function to a module can never break a program that uses it.
+  (3) Scoping is by file, carried on `Environment` (`root`, `functions`) rather than on a
+  "current module" stack in the interpreter: an event handler can fire while a module function
+  is still running (a `notice` dialog keeps the window's events alive), and a stack would then
+  resolve the handler's names in the wrong file.
+  (4) A module's variables are read-only from outside.
+  (5) The file an error is in is added as the error leaves that file (`modules.in_file`), so the
+  existing `LeopardRuntimeError(line, ...)` call sites did not have to change, and the main
+  program's `Line N:` messages are byte-for-byte what they were.
+  (6) `LeopardError.args` is now `(line, message)`; `str()` of it is unchanged for the main program.
+  (7) `use` is a new reserved word: a program that had a variable named `use` no longer parses.
+  None of the examples or test programs did.
+  (8) The IDE's `LanguageProvider.run`/`compile` gained an optional `source_path` argument.
 
 - **2026-10-22** — v0.6.2: the IDE's Build ran PyInstaller in-process on the UI thread, so the
   window froze for the whole build (a minute or more for GUI programs) and PyInstaller's log went to
@@ -1561,7 +1723,9 @@ affects implementation goes here — file layout calls, library choices, judgmen
 Explicitly out of scope — don't add these without first updating GRAMMAR.md and this list:
 
 - Video playback (GRAMMAR.md status #5 — sound only)
-- A package/module/import system
+- A package system, a search path, or installed libraries (a `use` line names a file by where it is — GRAMMAR.md §18, Phase 18)
+- A window inside a module, or more than one window in a program (owner's decision, 2026-12-21)
+- A separate layout file for the designer (owner's decision, 2026-12-21: the `.lep` source is the layout)
 - A bytecode VM or any performance-optimization pass
 - Multi-user/collaboration/versioning features
 - Any new keyword or syntax not already documented in GRAMMAR.md

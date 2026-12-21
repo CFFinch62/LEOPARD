@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from leopard_ide.app.designer import DesignerPanel
 from leopard_ide.app.doc_panel import DocPanel
 from leopard_ide.app.editor import CodeEditor
 from leopard_ide.app.file_browser import FileBrowserWidget
@@ -77,6 +78,12 @@ class MainWindow(QMainWindow):
         self.terminal.setMinimumHeight(160)
         self.terminal.apply_settings(self.settings_manager.settings.terminal)
 
+        # The visual designer sits beside the code it writes: both show the same
+        # program, and a change in either appears in the other.
+        self.designer = DesignerPanel(self)
+        self.designer.setMinimumWidth(360)
+        self.designer.hide()
+
         self.doc_panel = DocPanel(self.docs_dir, self)
         self.doc_panel.setMinimumWidth(280)
         self.doc_panel.closed.connect(lambda: self.toggle_docs_action.setChecked(False))
@@ -101,18 +108,22 @@ class MainWindow(QMainWindow):
             new_content = QSplitter(Qt.Orientation.Horizontal)
             new_content.setChildrenCollapsible(False)
             new_content.addWidget(self.tabs)
+            new_content.addWidget(self.designer)
             new_content.addWidget(self.terminal)
             new_content.addWidget(self.doc_panel)
             new_content.setStretchFactor(0, 1)
-            new_content.setStretchFactor(1, 0)
+            new_content.setStretchFactor(1, 1)
             new_content.setStretchFactor(2, 0)
+            new_content.setStretchFactor(3, 0)
         else:
             top_splitter = QSplitter(Qt.Orientation.Horizontal)
             top_splitter.setChildrenCollapsible(False)
             top_splitter.addWidget(self.tabs)
+            top_splitter.addWidget(self.designer)
             top_splitter.addWidget(self.doc_panel)
             top_splitter.setStretchFactor(0, 1)
-            top_splitter.setStretchFactor(1, 0)
+            top_splitter.setStretchFactor(1, 1)
+            top_splitter.setStretchFactor(2, 0)
 
             new_content = QSplitter(Qt.Orientation.Vertical)
             new_content.setChildrenCollapsible(False)
@@ -215,6 +226,12 @@ class MainWindow(QMainWindow):
         self.toggle_terminal_action.setChecked(True)
         self.toggle_terminal_action.toggled.connect(self.terminal.setVisible)
 
+        self.toggle_designer_action = view_menu.addAction("&Designer")
+        self.toggle_designer_action.setCheckable(True)
+        self.toggle_designer_action.setChecked(False)
+        self.toggle_designer_action.setShortcut("F7")
+        self.toggle_designer_action.toggled.connect(self._set_designer_visible)
+
         view_menu.addSeparator()
         console_position_group = QActionGroup(self)
         console_position_group.setExclusive(True)
@@ -272,6 +289,9 @@ class MainWindow(QMainWindow):
         toolbar.addAction("New", self._create_new_tab)
         toolbar.addAction("Open", self._open_file_dialog)
         toolbar.addAction("Save", self._save_current_file)
+        toolbar.addSeparator()
+        toolbar.addAction(self.toggle_designer_action)
+        self.toggle_designer_action.setText("Designer")
         toolbar.addSeparator()
         toolbar.addAction("Run", self._run_code)
         toolbar.addAction("Build", self._build_code)
@@ -399,6 +419,22 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._update_cursor_position()
         self.find_replace_dialog.set_editor(self._current_editor())
+        self._attach_designer()
+
+    def _attach_designer(self) -> None:
+        """Point the designer at the editor in front (or at nothing)."""
+        editor = self._current_editor()
+        if editor is None:
+            self.designer.set_editor(None)
+            return
+        self.designer.set_editor(
+            editor, lambda: editor.file_path.parent if editor.file_path is not None else None
+        )
+
+    def _set_designer_visible(self, visible: bool) -> None:
+        self.designer.setVisible(visible)
+        if visible:
+            self._attach_designer()
 
     def _update_cursor_position(self) -> None:
         editor = self._current_editor()
@@ -474,7 +510,7 @@ class MainWindow(QMainWindow):
         about_box.setTextFormat(Qt.TextFormat.RichText)
         about_box.setText(
             "<h3>Leopard IDE — Leopard Development Environment</h3>"
-            "<p><b>Version 0.6.2</b></p>"
+            "<p><b>Version 0.7.0</b></p>"
             "<p>A beginner-friendly IDE for learning and teaching Leopard.</p>"
             "<p>© 2026 Chuck Finch — Fragillidae Software</p>"
         )
@@ -508,6 +544,7 @@ class MainWindow(QMainWindow):
         self._apply_theme_to_widget(self.file_browser)
         self._apply_theme_to_widget(self.terminal)
         self._apply_theme_to_widget(self.doc_panel)
+        self._apply_theme_to_widget(self.designer)
         for index in range(self.tabs.count()):
             widget = self.tabs.widget(index)
             if isinstance(widget, CodeEditor):
@@ -528,7 +565,7 @@ class MainWindow(QMainWindow):
         if editor is None:
             return
         self.terminal.write(f"\n> Run ({self.language_provider.name})")
-        self.language_provider.run(editor.toPlainText(), self.terminal)
+        self.language_provider.run(editor.toPlainText(), self.terminal, editor.file_path)
         self.status.showMessage(f"Ran with {self.language_provider.name} provider")
 
     def _build_code(self) -> None:
@@ -541,7 +578,9 @@ class MainWindow(QMainWindow):
             return
         name = editor.file_path.stem if editor.file_path else "leopard_program"
         self.terminal.write(f"\n> Build ({self.language_provider.name})")
-        self.language_provider.compile(editor.toPlainText(), name, Path(output_dir), self.terminal)
+        self.language_provider.compile(
+            editor.toPlainText(), name, Path(output_dir), self.terminal, editor.file_path
+        )
         self.status.showMessage(f"Build started with {self.language_provider.name} provider")
 
     def _on_terminal_command(self, text: str) -> None:

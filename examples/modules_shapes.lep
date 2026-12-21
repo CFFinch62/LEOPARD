@@ -1,0 +1,17 @@
+# A module: a file of functions and values for other programs to `use`.
+# It is an ordinary Leopard script with no window. See modules_demo.lep.
+
+known_shapes = ["rectangle", "circle"]
+
+function area(w, h):
+    return w * h
+
+function perimeter(w, h):
+    return 2 * (w + h)
+
+function circle_area(radius):
+    # One of this file's functions calling another is a plain call, no dot.
+    return rounded(pi * radius ^ 2)
+
+function rounded(n):
+    return round(n, 2)

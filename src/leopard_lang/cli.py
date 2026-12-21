@@ -10,6 +10,7 @@ from pathlib import Path
 from .errors import LeopardError
 from .interpreter import interpret
 from .lexer import tokenize
+from .modules import ModuleLoader, collect_modules
 from .parser import parse
 
 
@@ -48,10 +49,11 @@ def main(argv: list[str] | None = None) -> int:
             # Relative paths in the script (play_sound, read_file, icons, ...) are
             # resolved against the script's own directory, not the shell's cwd.
             os.chdir(script_path.parent)
+            loader = ModuleLoader.from_directory(script_path.parent)
             if program.window is not None:
-                _run_gui(program)
+                _run_gui(program, loader)
             else:
-                interpret(program, script_args=args.script_args)
+                interpret(program, script_args=args.script_args, module_loader=loader)
         except LeopardError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -72,7 +74,9 @@ def _check(script: Path) -> int:
     An editor needs a way to surface syntax errors that does not involve
     running the program — a Leopard script can open dialogs, write files and
     play sound, none of which should happen just because someone asked
-    whether the file parses. Errors are printed as `<path>:<line>: <message>`
+    whether the file parses. The files it brings in with `use` are checked the
+    same way, and an error in one of them is reported under that file's own
+    path. Errors are printed as `<path>:<line>: <message>`
     rather than the bare `Line <n>:` that LeopardError formats itself, so a
     tool reading this output knows which file it belongs to.
     """
@@ -83,9 +87,12 @@ def _check(script: Path) -> int:
         return 1
 
     try:
-        parse(tokenize(source))
+        program = parse(tokenize(source))
+        # The files it uses are checked too (GRAMMAR.md §18): found, parsed, no circle.
+        collect_modules(program, ModuleLoader.from_directory(script.resolve().parent))
     except LeopardError as exc:
-        print(f"{script}:{exc.line}: {exc.message}", file=sys.stderr)
+        where = script.parent / exc.file if exc.file else script
+        print(f"{where}:{exc.line}: {exc.message}", file=sys.stderr)
         return 1
 
     print(f"{script}: no syntax errors")
@@ -112,7 +119,7 @@ def _build(script: Path, output: Path, name: str | None) -> int:
     return 0
 
 
-def _run_gui(program) -> None:
+def _run_gui(program, loader: ModuleLoader) -> None:
     # Imported lazily so bare-script installs (no `[gui]` extra) never need PyQt6
     # just to import this module — only running a window program needs it.
     try:
@@ -124,7 +131,7 @@ def _run_gui(program) -> None:
             file=sys.stderr,
         )
         raise SystemExit(1)
-    run_window(program)
+    run_window(program, module_loader=loader)
 
 
 if __name__ == "__main__":

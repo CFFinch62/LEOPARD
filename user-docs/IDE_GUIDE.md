@@ -30,6 +30,9 @@ one in the file browser) and click **Run** on the toolbar.
   reorderable by dragging.
 - **Console** (bottom, by default) — output from **Run**, plus an input line
   for anything the running program reads from stdin.
+- **Designer** (hidden by default) — draw a program's window instead of
+  typing its controls. Toggle it with the **Designer** toolbar button,
+  **View → Designer**, or `F7`. See [The Designer](#the-designer) below.
 - **Documentation panel** (hidden by default) — renders `LANGUAGE_GUIDE.md`,
   `LANGUAGE_SPEC.md`, or this guide right inside the IDE. Toggle it with
   **View → Toggle Documentation**, or open a specific doc from the **Help**
@@ -75,6 +78,90 @@ either panel entirely if you want the editor full-width.
   any errors print to the console.
 - **Clear Console** — empties the console pane without affecting anything
   else.
+
+---
+
+## The Designer
+
+Press **Designer** on the toolbar (or `F7`) and a picture of your program's
+window opens beside the code. The two are the same program seen two ways:
+whatever you do in the designer is written into the code as you do it, and
+whatever you type in the code appears in the designer a moment later.
+There is no separate design file. Save, Run and Build work exactly as before.
+
+**Starting a window.** In a new, empty program the designer shows an
+**Add a window** button, which writes a small window for you to change. A
+program that is a plain script with code in it has no window to design.
+
+**Adding controls.** The toolbox lists every kind of control.
+
+- Click a kind, then drag on the window to draw one that size, or just
+  click on the window to drop one at its usual size.
+- Double-click a kind to drop one in the top left corner.
+- `timer`, `serialport`, `tcpclient` and `udplistener` have no place on the
+  window. Clicking one adds it at once, and it appears in the tray under
+  the window.
+- `Esc` puts the tool down without adding anything.
+
+**Selecting, moving and sizing.**
+
+| To | Do this |
+|---|---|
+| Select a control | Click it |
+| Select several | Drag a box around them, or `Ctrl`-click each one |
+| Move | Drag. Everything selected moves together |
+| Resize | Drag one of the small squares on a selected control |
+| Resize the window | Drag a square on its right or bottom edge, or its corner |
+| Move by one pixel | Arrow keys (`Ctrl` + arrow: one grid step) |
+| Size by one pixel | `Shift` + arrow keys |
+| Place off the grid | Hold `Alt` while dragging (the grid is 5 pixels) |
+| Delete | `Delete` |
+| Undo, redo | `Ctrl+Z`, `Ctrl+Y` — the same undo as the code editor's |
+
+**Properties.** Under the toolbox are the properties of what is selected:
+its name, caption, place and size, and settings such as `color`,
+`enabled` or a listbox's `items` (typed with commas between them). With
+nothing selected they are the window's own title and size. Type a new
+value and press Enter. A setting becomes a line such as
+`btnGreet.enabled = false` in the window's code; clearing the value
+removes the line again. Changing a control's **name** changes it everywhere
+the program uses it.
+
+**Writing the code for a control.** Double-click a control and the editor
+jumps to its event handler (`on click btnGreet:` for a button), writing an
+empty one first if there is none. A new handler holds a single `print`
+line, because a block may not be empty; replace it with your own code.
+A label, textbox or groupbox has no events, so a double-click shows where
+it is declared.
+
+**Menus.** The **Menus...** button (or a double-click on the window's menu
+bar) opens the menu editor: a tree of menus, items, check items, submenus
+and separators, with buttons to add, move and delete them. Double-click a
+title or name to change it. An `&` in a title marks its shortcut letter.
+
+**Deleting safely.** If a control has event handlers or property lines, the
+designer asks whether to delete that code with it or leave it. It also
+tells you the lines elsewhere that still use the control, which it leaves
+for you to change.
+
+**What the designer will not touch.**
+
+- A control whose place is worked out by the program, for example
+  `at margin, 10, width / 2, 24`. It is drawn where the sums put it and can
+  be selected, renamed and deleted, but not dragged. If the place depends
+  on something only known when the program runs, the control is listed in
+  the tray instead.
+- A property set from a calculation rather than a plain value. It is shown
+  greyed out.
+- Everything else in your file. Comments, spacing and code you wrote stay
+  exactly as they were; only the lines the change needs are altered. The one
+  exception is the menu editor, which writes the `menu` blocks afresh, so a
+  comment *inside* a menu block is lost when you change the menus.
+
+**When the code has a mistake.** If the program stops parsing while you
+type, a yellow bar names the line, and the designer keeps showing the last
+good picture without letting you change it. It follows again as soon as
+the mistake is fixed.
 
 ---
 

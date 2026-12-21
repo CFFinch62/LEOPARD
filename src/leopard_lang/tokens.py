@@ -56,6 +56,7 @@ class TokenType(enum.Enum):
     TEXT = "text"
     GRAPHICS = "graphics"
     AS = "as"
+    USE = "use"
     AT = "at"
     TRUE = "true"
     FALSE = "false"
@@ -261,6 +262,9 @@ class Token:
     lexeme: str
     value: Any
     line: int
+    # 0-based column of the token's first character in its physical line. Only the
+    # designer's source layer (layout.py) reads it, to change one token in place.
+    col: int = 0
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"Token({self.type.name}, {self.lexeme!r}, line={self.line})"

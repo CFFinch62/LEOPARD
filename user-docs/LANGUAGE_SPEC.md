@@ -2,7 +2,7 @@
 
 # The Leopard Language — Complete Specification
 
-**Version covered:** 0.6.0 (matches `src/leopard_lang`, verified against source — not just
+**Version covered:** 0.7.0 (matches `src/leopard_lang`, verified against source — not just
 `../dev-docs/GRAMMAR.md`/`LANGUAGE_GUIDE.md` — as of 2026-09-14).
 
 This is the single reference for *everything* Leopard can do: every operator, every statement
@@ -41,6 +41,7 @@ the interpreter, lexer, parser, and GUI runtime source directly, not by trusting
 15. [Error handling](#15-error-handling)
 16. [Reserved words](#16-reserved-words)
 17. [Command-line interface](#17-command-line-interface)
+18. [Modules — programs made of more than one file](#18-modules--programs-made-of-more-than-one-file)
 
 ---
 
@@ -75,6 +76,8 @@ no other variant (no `text window`/`graphics window` modes — those were folded
 `textedit`/`graphics` controls).
 
 `title, width, height` are the window's header arguments, in that order.
+
+Either shape may start with `use` lines, which bring in other files ([§18](#18-modules--programs-made-of-more-than-one-file)).
 
 ---
 
@@ -840,7 +843,8 @@ window "GPS", 400, 120:
 program immediately at the exact statement that caused it — nothing after it runs, and whatever ran
 before it already took effect (a file already written, a window already shown).
 
-Two categories, one message format: `Line N: message`.
+Two categories, one message format: `Line N: message`. An error in a file brought in with `use`
+(§18) names that file: `In shapes.lep, line N: message`.
 
 - **Syntax errors** — caught while parsing, before any statement runs. E.g. `Line 12: expected ':'
   after 'if' condition`.
@@ -869,7 +873,7 @@ than letting the error happen.
 
 Every one of these is off-limits as a variable, function, or control name.
 
-**Core keywords:** `window`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`,
+**Core keywords:** `window`, `use`, `as`, `at`, `true`, `false`, `and`, `or`, `not`, `eq`, `if`, `elseif`,
 `else`, `while`, `for`, `to`, `step`, `in`, `do`, `until`, `switch`, `case`, `default`, `break`,
 `continue`, `function`, `return`, `menu`, `item`, `checkitem`, `submenu`, `separator`, `on`,
 `click`, `change`, `select`, `close`, `mousemove`, `receive`, `disconnect`, `tick`, `text`
@@ -906,6 +910,7 @@ itself (`window.title = "..."`).
 ```bash
 leopard run script.lep                  # run a program
 leopard run script.lep arg1 arg2        # extra args, readable via command_line_args()
+leopard check script.lep                # report syntax errors without running anything
 leopard build script.lep                # compile to a standalone executable
 leopard build script.lep -o dist/ -n app  # -o: output dir (default .), -n: exe name (default script's filename)
 ```
@@ -918,6 +923,71 @@ interpreted as a `leopard` flag. Read it back with `command_line_args()` (§9.5)
 relative paths in `read_file`/`play_sound`/image paths/etc. resolve against the script's location,
 not the shell's cwd. `leopard build` needs the `build` extra (`pip install -e '.[build]'`); running
 a program with a `window` block needs the `gui` extra (`pip install -e '.[gui]'`).
+
+`leopard check` also checks every file the script brings in with `use` (§18), and `leopard build`
+puts those files inside the executable, so it still needs nothing beside it.
+
+---
+
+## 18. Modules — programs made of more than one file
+
+A `use` line brings another `.lep` file into a program. That file is called a *module*.
+
+```
+use "shapes.lep"
+use "lib/geometry.lep" as geo
+
+print shapes.area(3, 4)        # call one of its functions
+print shapes.sides             # read one of its top-level variables
+print geo.half_circle()
+```
+
+### The `use` line
+
+`use "<file>"` or `use "<file>" as <name>`.
+
+- `use` lines come **first in a file**, before the `window` header and before any other statement.
+  A `use` line anywhere else is a syntax error.
+- The file is looked for **relative to the file the `use` line is in**. Use `/` between folders.
+  `.lep` may be left off.
+- The module's name is the file's name without `.lep`, unless `as` gives another. If the file's
+  name cannot be a name in a program — it has a space or a dash, or it is a reserved word (§16),
+  as `log.lep` is — `as` is required.
+
+### What a module is
+
+An ordinary script with **no window**. It can hold functions, top-level statements, and `use`
+lines of its own. Its top-level statements run once, the first time it is loaded, before the
+using file's own code starts; that is where it sets up its variables. A file used from several
+places is still loaded only once.
+
+### Using it
+
+| Written | Meaning |
+|---|---|
+| `shapes.area(3, 4)` | Call the module's function `area`. The parentheses are required. |
+| `shapes.sides` | Read the module's top-level variable `sides`. |
+| `shapes.sides = 5` | **Error.** Only the module's own code changes its variables. |
+
+### Each file keeps to itself
+
+- A module's functions call each other plainly (`rounded(n)`, no dot) and read the module's own
+  top-level variables.
+- A module cannot see the main program: not its variables, not its functions, not its controls.
+  Pass what it needs as arguments.
+- Two files may each have a function or variable of the same name. They are different things.
+- Builtins (§9) work the same in every file.
+
+### Errors
+
+| Situation | Message |
+|---|---|
+| The file is not there | `Line 1: cannot find the file 'shapes.lep' to use` |
+| Two files use each other | `... these files use each other in a circle: a.lep -> b.lep -> a.lep` |
+| The module has a window | `In w.lep, line 1: a file brought in with 'use' cannot have a window — only the main program can` |
+| An error inside a module | `In shapes.lep, line 7: division by zero` |
+| A name the module does not have | `Line 4: 'shapes.lep' has no function named 'volume'` |
+| The program was never saved (IDE) | `Line 1: 'use' needs the program to be saved to a file first, so the other file can be found` |
 
 ---
 

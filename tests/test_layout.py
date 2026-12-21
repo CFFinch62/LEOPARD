@@ -1,0 +1,730 @@
+"""The designer's source layer: a window read out of `.lep` text, and single changes
+written back (leopard_lang/layout.py, IMPLEMENTATION_PLAN.md Phase 19)."""
+
+import pathlib
+
+import pytest
+
+from leopard_lang import ast_nodes as ast
+from leopard_lang.errors import LeopardSyntaxError
+from leopard_lang.layout import (
+    COMPONENT_KINDS,
+    CONTROL_KINDS,
+    Edit,
+    LayoutError,
+    apply_edits,
+    format_value,
+    quote,
+    read_layout,
+)
+from leopard_lang.lexer import tokenize
+from leopard_lang.parser import parse
+
+ROOT = pathlib.Path(__file__).parent.parent
+ALL_PROGRAMS = sorted(
+    list((ROOT / "examples").glob("*.lep")) + list((ROOT / "tests" / "programs").rglob("*.lep"))
+)
+
+
+def _read(path: pathlib.Path) -> str:
+    # newline="" keeps the file's own line endings, as the designer must.
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def _window_programs():
+    found = []
+    for path in ALL_PROGRAMS:
+        try:
+            program = parse(tokenize(_read(path)))
+        except LeopardSyntaxError:
+            continue  # some fixtures are fragments, or deliberately broken
+        if program.window is not None:
+            found.append(path)
+    return found
+
+
+WINDOW_PROGRAMS = _window_programs()
+
+GREETER = '''# Greeter
+window "Greeter", 360, 160:
+
+    label "Your name:" as nameLabel at 10, 10, 100, 24
+    textbox as nameBox at 120, 10, 200, 24   # where the name goes
+    button "Greet" as btnGreet at 120, 44, 80, 24
+    timer as clock
+
+    nameBox.text = "placeholder"
+    clock.interval = 500
+
+    function greeting_for(who):
+        return "Hello, " & who & "!"
+
+    on click btnGreet:
+        nameLabel.text = greeting_for(nameBox.text)
+        # a trailing comment in the handler
+
+    on tick clock:
+        nameBox.text = ""
+'''
+
+
+def changed_lines(before: str, after: str) -> list[int]:
+    a, b = before.splitlines(), after.splitlines()
+    assert len(a) == len(b)
+    return [i + 1 for i, (x, y) in enumerate(zip(a, b)) if x != y]
+
+
+def edited(source: str, edits) -> str:
+    result = apply_edits(source, edits)
+    parse(tokenize(result))  # whatever the designer writes must still be a program
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Token columns (what every in-place edit depends on)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ALL_PROGRAMS, ids=lambda p: p.name)
+def test_every_token_knows_where_it_is(path):
+    source = _read(path)
+    lines = source.splitlines()
+    try:
+        tokens = tokenize(source)
+    except LeopardSyntaxError:
+        pytest.skip("not lexable on purpose")
+    for token in tokens:
+        if token.lexeme and token.line <= len(lines):
+            assert lines[token.line - 1][token.col : token.col + len(token.lexeme)] == token.lexeme
+
+
+# ---------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------
+
+
+def test_there_are_window_programs_to_test_with():
+    assert len(WINDOW_PROGRAMS) >= 15
+
+
+def test_reads_the_window_header():
+    layout = read_layout(GREETER)
+    assert (layout.title, layout.width, layout.height, layout.line) == ("Greeter", 360, 160, 2)
+    assert layout.indent == "    "
+    assert layout.end_line == 20
+
+
+def test_reads_controls_in_order_with_their_geometry():
+    layout = read_layout(GREETER)
+    assert [(c.kind, c.name, c.line) for c in layout.controls] == [
+        ("label", "nameLabel", 4),
+        ("textbox", "nameBox", 5),
+        ("button", "btnGreet", 6),
+        ("timer", "clock", 7),
+    ]
+    button = layout.control("btnGreet")
+    assert (button.caption, button.x, button.y, button.w, button.h) == ("Greet", 120, 44, 80, 24)
+    assert not button.locked and not button.is_component
+    clock = layout.control("clock")
+    assert clock.is_component and clock.x is None
+
+
+def test_reads_literal_properties_and_handlers():
+    layout = read_layout(GREETER)
+    text = layout.control("nameBox").properties["text"]
+    assert (text.value, text.literal, text.line) == ("placeholder", True, 9)
+    assert layout.control("clock").properties["interval"].value == 500
+    assert layout.control("btnGreet").handlers == {"click": 15}
+    assert layout.control("clock").handlers == {"tick": 19}
+
+
+def test_a_control_placed_by_a_calculation_is_locked():
+    source = 'window "W", 200, 100:\n    margin = 10\n    button "A" as a1 at margin, 10, 200 / 2, 24\n'
+    item = read_layout(source).control("a1")
+    assert item.locked
+    assert (item.x, item.y, item.w, item.h) == (None, 10, None, 24)
+
+
+def test_negative_and_decimal_positions_are_literals():
+    source = 'window "W", 200, 100:\n    label "A" as a1 at -5, 2.5, 20, 20\n'
+    item = read_layout(source).control("a1")
+    assert not item.locked
+    assert (item.x, item.y) == (-5, 2.5)
+
+
+def test_a_property_set_by_a_calculation_is_kept_as_its_text():
+    source = 'window "W", 200, 100:\n    label "A" as a1 at 0, 0, 20, 20\n    a1.text = "n: " & str(1 + 2)  # note\n'
+    prop = read_layout(source).control("a1").properties["text"]
+    assert (prop.literal, prop.value) == (False, '"n: " & str(1 + 2)')
+
+
+def test_the_last_statement_for_a_property_is_the_one_in_effect():
+    source = 'window "W", 200, 100:\n    label "A" as a1 at 0, 0, 20, 20\n    a1.text = "one"\n    a1.text = "two"\n'
+    prop = read_layout(source).control("a1").properties["text"]
+    assert (prop.value, prop.line) == ("two", 4)
+
+
+def test_properties_set_inside_handlers_are_not_the_layouts():
+    source = (
+        'window "W", 200, 100:\n    button "A" as a1 at 0, 0, 20, 20\n'
+        '    on click a1:\n        a1.text = "clicked"\n'
+    )
+    assert read_layout(source).control("a1").properties == {}
+
+
+def test_reads_menus():
+    source = (ROOT / "examples" / "menus.lep").read_text(encoding="utf-8")
+    layout = read_layout(source)
+    file_menu, view_menu = layout.menus
+    assert (file_menu.kind, file_menu.title, file_menu.name) == ("menu", "&File", "fileMenu")
+    assert [c.kind for c in file_menu.children] == ["item", "item", "separator", "submenu", "separator", "item"]
+    assert file_menu.children[3].children[0].name == "mnuRecent1"
+    assert view_menu.children[0].kind == "checkitem"
+    assert file_menu.children[0].handlers == {"click": layout.source.splitlines().index("    on click mnuNew:") + 1}
+
+
+def test_a_plain_script_has_no_layout():
+    with pytest.raises(LayoutError, match="no window"):
+        read_layout('print "hello"\n')
+
+
+def test_a_broken_program_is_a_syntax_error():
+    with pytest.raises(LeopardSyntaxError):
+        read_layout('window "W", 10:\n    x = 1\n')
+
+
+@pytest.mark.parametrize("path", WINDOW_PROGRAMS, ids=lambda p: p.name)
+def test_reads_every_window_program_like_the_parser_does(path):
+    source = _read(path)
+    layout = read_layout(source)
+    window = parse(tokenize(source)).window
+    declared = [s for s in window.body if isinstance(s, (ast.ControlDecl, ast.ComponentDecl))]
+    assert [(c.kind, c.name, c.line) for c in layout.controls] == [(s.kind, s.name, s.line) for s in declared]
+    assert len(layout.menus) == sum(isinstance(s, ast.MenuDecl) for s in window.body)
+    lines = source.splitlines()
+    assert layout.end_line <= len(lines)
+    assert all(text.strip() == "" or text.lstrip().startswith("#") for text in lines[layout.end_line :])
+
+
+# ---------------------------------------------------------------------------
+# Nothing changes unless asked
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", WINDOW_PROGRAMS, ids=lambda p: p.name)
+def test_setting_everything_to_what_it_already_is_changes_nothing(path):
+    source = _read(path)
+    layout = read_layout(source)
+    edits = layout.set_window(layout.title, layout.width, layout.height)
+    for item in layout.controls:
+        if not item.is_component and not item.locked:
+            edits += layout.set_geometry(item.name, item.x, item.y, item.w, item.h)
+        for prop in item.properties.values():
+            if prop.literal:
+                edits += layout.set_property(item.name, prop.name, prop.value)
+        edits += layout.rename(item.name, item.name)
+    assert edits == []
+    assert apply_edits(source, edits) == source
+
+
+@pytest.mark.parametrize("path", WINDOW_PROGRAMS, ids=lambda p: p.name)
+def test_moving_one_control_changes_one_line_and_moving_it_back_restores_the_text(path):
+    source = _read(path)
+    layout = read_layout(source)
+    movable = [c for c in layout.controls if not c.is_component and not c.locked]
+    if not movable:
+        pytest.skip("nothing the designer may move")
+    for item in (movable[0], movable[-1]):
+        moved = apply_edits(source, layout.set_geometry(item.name, x=item.x + 7, h=item.h + 3))
+        assert changed_lines(source, moved) == [item.line]
+        again = read_layout(moved)
+        after = again.control(item.name)
+        assert (after.x, after.y, after.w, after.h) == (item.x + 7, item.y, item.w, item.h + 3)
+        assert apply_edits(moved, again.set_geometry(item.name, x=item.x, h=item.h)) == source
+
+
+@pytest.mark.parametrize("path", WINDOW_PROGRAMS, ids=lambda p: p.name)
+def test_renaming_every_control_there_and_back_restores_the_text(path):
+    source = _read(path)
+    text = source
+    names = [c.name for c in read_layout(source).controls]
+    for name in names:
+        text = edited(text, read_layout(text).rename(name, name + "_renamed_x"))
+    for name in names:
+        text = edited(text, read_layout(text).rename(name + "_renamed_x", name))
+    assert text == source
+
+
+@pytest.mark.parametrize("line_ending", ["\n", "\r\n"])
+def test_line_endings_comments_and_spacing_survive_an_edit(line_ending):
+    source = GREETER.replace("\n", line_ending)
+    result = apply_edits(source, read_layout(source).set_geometry("nameBox", x=130))
+    expected = GREETER.replace("at 120, 10, 200, 24   # where", "at 130, 10, 200, 24   # where")
+    assert result == expected.replace("\n", line_ending)
+
+
+def test_only_the_number_changes_not_the_spacing_around_it():
+    source = 'window "W", 200, 100:\n\tbutton  "A"  as a1 at 1,2 ,   3,4\t# odd spacing\n'
+    result = apply_edits(source, read_layout(source).set_geometry("a1", y=20, w=30))
+    assert result == 'window "W", 200, 100:\n\tbutton  "A"  as a1 at 1,20 ,   30,4\t# odd spacing\n'
+
+
+# ---------------------------------------------------------------------------
+# Each edit
+# ---------------------------------------------------------------------------
+
+
+def test_set_window():
+    result = edited(GREETER, read_layout(GREETER).set_window(title='The "Greeter"', height=200))
+    assert result.splitlines()[1] == 'window "The \\"Greeter\\"", 360, 200:'
+    assert changed_lines(GREETER, result) == [2]
+    assert read_layout(result).title == 'The "Greeter"'
+
+
+def test_set_geometry_writes_whole_numbers_without_a_decimal_point():
+    result = edited(GREETER, read_layout(GREETER).set_geometry("btnGreet", x=12.0, y=7.5))
+    assert "as btnGreet at 12, 7.5, 80, 24" in result
+
+
+def test_set_geometry_can_go_negative_and_come_back():
+    there = edited(GREETER, read_layout(GREETER).set_geometry("btnGreet", x=-4))
+    assert "as btnGreet at -4, 44, 80, 24" in there
+    assert edited(there, read_layout(there).set_geometry("btnGreet", x=120)) == GREETER
+
+
+@pytest.mark.parametrize(
+    "name, kwargs, message",
+    [
+        ("clock", {"x": 1}, "no position or size"),
+        ("btnGreet", {"w": 0}, "at least 1"),
+        ("nobody", {"x": 1}, "no control named 'nobody'"),
+    ],
+)
+def test_set_geometry_refusals(name, kwargs, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(GREETER).set_geometry(name, **kwargs)
+
+
+def test_a_locked_control_cannot_be_moved():
+    source = 'window "W", 200, 100:\n    m = 10\n    button "A" as a1 at m, 10, 50, 24\n'
+    with pytest.raises(LayoutError, match="placed by a calculation"):
+        read_layout(source).set_geometry("a1", y=20)
+
+
+def test_set_caption_replaces_or_adds_it():
+    layout = read_layout(GREETER)
+    result = edited(GREETER, layout.set_caption("btnGreet", "Say \\ hi\n"))
+    assert 'button "Say \\\\ hi\\n" as btnGreet' in result
+    assert read_layout(result).control("btnGreet").caption == "Say \\ hi\n"
+
+    source = 'window "W", 200, 100:\n    label as a1 at 0, 0, 20, 20\n'
+    assert edited(source, read_layout(source).set_caption("a1", "Hi")).splitlines()[1] == '    label "Hi" as a1 at 0, 0, 20, 20'
+    with pytest.raises(LayoutError, match="a textbox has no caption"):
+        layout.set_caption("nameBox", "x")
+
+
+def test_add_control_goes_after_the_last_declaration():
+    layout = read_layout(GREETER)
+    result = edited(GREETER, layout.add_control("checkbox", caption="Loud", x=10, y=80, w=90, h=20))
+    lines = result.splitlines()
+    assert lines[7] == '    checkbox "Loud" as checkbox1 at 10, 80, 90, 20'
+    assert lines[:7] + lines[8:] == GREETER.splitlines()
+    assert read_layout(result).control("checkbox1").line == 8
+
+
+def test_add_control_to_a_window_with_none_goes_first():
+    source = 'window "W", 200, 100:\n\n    # setup\n    x = 1\n'
+    result = edited(source, read_layout(source).add_control("button", name="go1", caption="Go"))
+    assert result == 'window "W", 200, 100:\n    button "Go" as go1 at 10, 10, 100, 24\n\n    # setup\n    x = 1\n'
+
+
+def test_add_component_has_no_caption_or_place():
+    result = edited(GREETER, read_layout(GREETER).add_control("serialport", name="gps"))
+    assert "    serialport as gps\n" in result
+
+
+def test_add_control_names_do_not_repeat():
+    text = GREETER
+    for expected in ("button1", "button2", "button3"):
+        layout = read_layout(text)
+        assert layout.unused_name("button") == expected
+        text = edited(text, layout.add_control("button"))
+
+
+@pytest.mark.parametrize(
+    "kind, name, message",
+    [
+        ("button", "nameBox", "already used"),
+        ("button", "greeting_for", "already used"),
+        ("button", "who", "already used"),
+        ("button", "print", "cannot be used as a name"),
+        ("button", "two words", "cannot be used as a name"),
+        ("slider", "s1", "not a kind of control"),
+    ],
+)
+def test_add_control_refusals(kind, name, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(GREETER).add_control(kind, name=name)
+
+
+def test_a_new_name_may_not_be_a_used_files_name():
+    source = 'use "shapes.lep"\nwindow "W", 200, 100:\n    x = 1\n'
+    with pytest.raises(LayoutError, match="already used"):
+        read_layout(source).add_control("button", name="shapes")
+
+
+def test_every_kind_can_be_added():
+    text = GREETER
+    for kind in CONTROL_KINDS + COMPONENT_KINDS:
+        text = edited(text, read_layout(text).add_control(kind))
+    kinds = [c.kind for c in read_layout(text).controls]
+    assert sorted(kinds[4:]) == sorted(CONTROL_KINDS + COMPONENT_KINDS)
+
+
+def test_delete_control_with_its_code():
+    layout = read_layout(GREETER)
+    result = edited(GREETER, layout.delete_control("clock"))
+    assert "clock" not in result
+    expected = GREETER.replace("    timer as clock\n", "").replace("    clock.interval = 500\n", "")
+    expected = expected.replace('\n    on tick clock:\n        nameBox.text = ""\n', "")
+    assert result == expected
+
+
+def test_delete_control_takes_the_handlers_trailing_comment_and_one_blank_line():
+    source = GREETER.replace("nameLabel.text = greeting_for(nameBox.text)", 'notice "hi"')
+    result = edited(source, read_layout(source).delete_control("btnGreet"))
+    assert "btnGreet" not in result and "trailing comment" not in result
+    assert '        return "Hello, " & who & "!"\n\n    on tick clock:' in result
+
+
+def test_delete_control_alone_leaves_its_code_and_reports_where():
+    layout = read_layout(GREETER)
+    result = apply_edits(GREETER, layout.delete_control("clock", with_code=False))
+    assert result == GREETER.replace("    timer as clock\n", "")
+    assert layout.references("clock") == [10, 19]
+    assert layout.references("nameBox") == [9, 16, 20]
+
+
+def test_the_last_line_of_a_window_cannot_be_deleted():
+    source = 'window "W", 200, 100:\n    button "A" as a1 at 0, 0, 20, 20\n'
+    with pytest.raises(LayoutError, match="at least one line"):
+        read_layout(source).delete_control("a1")
+
+
+def test_deleting_neighbouring_things_does_not_overlap():
+    source = (
+        'window "W", 200, 100:\n    label "keep" as keep at 0, 0, 20, 20\n'
+        '    button "A" as a1 at 0, 0, 20, 20\n    a1.text = "x"\n    a1.enabled = false\n'
+        '    on click a1:\n        beep()\n'
+    )
+    result = edited(source, read_layout(source).delete_control("a1"))
+    assert result == 'window "W", 200, 100:\n    label "keep" as keep at 0, 0, 20, 20\n'
+
+
+def test_rename_changes_every_use_but_not_properties_of_the_same_spelling():
+    source = (
+        'window "W", 200, 100:\n    label "A" as text1 at 0, 0, 20, 20\n'
+        '    label "B" as other at 0, 0, 20, 20\n    text1.text = "x"\n'
+        '    on change other:\n        other.text1 = text1.text & "text1"  # text1\n'
+    )
+    result = apply_edits(source, read_layout(source).rename("text1", "title1"))
+    assert result == (
+        'window "W", 200, 100:\n    label "A" as title1 at 0, 0, 20, 20\n'
+        '    label "B" as other at 0, 0, 20, 20\n    title1.text = "x"\n'
+        '    on change other:\n        other.text1 = title1.text & "text1"  # text1\n'
+    )
+
+
+def test_rename_follows_handlers_and_keeps_them():
+    result = edited(GREETER, read_layout(GREETER).rename("btnGreet", "btnHello"))
+    assert "    on click btnHello:\n" in result
+    assert read_layout(result).control("btnHello").handlers == {"click": 15}
+
+
+@pytest.mark.parametrize("new, message", [("nameBox", "already used"), ("if", "cannot be used"), ("9lives", "cannot be used")])
+def test_rename_refusals(new, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(GREETER).rename("btnGreet", new)
+
+
+def test_set_property_changes_the_line_that_is_there():
+    result = edited(GREETER, read_layout(GREETER).set_property("nameBox", "text", "Your name"))
+    assert changed_lines(GREETER, result) == [9]
+    assert result.splitlines()[8] == '    nameBox.text = "Your name"'
+
+
+def test_set_property_adds_a_line_after_the_controls_own_or_after_the_declarations():
+    layout = read_layout(GREETER)
+    own = edited(GREETER, layout.set_property("nameBox", "enabled", False)).splitlines()
+    assert own[8:10] == ['    nameBox.text = "placeholder"', "    nameBox.enabled = false"]
+    fresh = edited(GREETER, layout.set_property("btnGreet", "color", "darkblue")).splitlines()
+    assert fresh[6:8] == ["    timer as clock", '    btnGreet.color = "darkblue"']
+
+
+def test_set_property_writes_lists_and_keeps_a_trailing_comment():
+    source = 'window "W", 200, 100:\n    listbox as fruit at 0, 0, 20, 20\n    fruit.items = ["a"]   # the fruit\n'
+    result = edited(source, read_layout(source).set_property("fruit", "items", ["Apple", "Kiwi"]))
+    assert result.splitlines()[2] == '    fruit.items = ["Apple", "Kiwi"]   # the fruit'
+    assert read_layout(result).control("fruit").properties["items"].value == ["Apple", "Kiwi"]
+
+
+def test_a_calculated_property_cannot_be_set_from_the_designer():
+    source = 'window "W", 200, 100:\n    label "A" as a1 at 0, 0, 20, 20\n    a1.text = str(1)\n'
+    with pytest.raises(LayoutError, match="set by a calculation"):
+        read_layout(source).set_property("a1", "text", "x")
+
+
+def test_remove_property():
+    result = edited(GREETER, read_layout(GREETER).remove_property("nameBox", "text"))
+    assert result == GREETER.replace('    nameBox.text = "placeholder"\n', "")
+    assert read_layout(GREETER).remove_property("nameBox", "color") == []
+
+
+def test_add_handler_goes_at_the_end_of_the_window_and_says_where_to_type():
+    source = 'window "W", 200, 100:\n    button "A" as a1 at 0, 0, 20, 20\n    # the end\n\n# after the window\n'
+    edits, cursor = read_layout(source).add_handler("a1")
+    result = edited(source, edits)
+    assert result == (
+        'window "W", 200, 100:\n    button "A" as a1 at 0, 0, 20, 20\n    # the end\n'
+        '\n    on click a1:\n        print "a1: click"\n'
+        "\n# after the window\n"
+    )
+    assert result.splitlines()[cursor - 1] == '        print "a1: click"'
+    assert read_layout(result).control("a1").handlers == {"click": 5}
+
+
+def test_add_handler_when_the_text_has_no_final_line_ending():
+    source = 'window "W", 200, 100:\n    timer as t1'
+    edits, cursor = read_layout(source).add_handler("t1")
+    result = edited(source, edits)
+    assert result == 'window "W", 200, 100:\n    timer as t1\n\n    on tick t1:\n        print "t1: tick"\n'
+    assert result.splitlines()[cursor - 1] == '        print "t1: tick"'
+
+
+def test_add_handler_that_exists_only_says_where_it_is():
+    edits, cursor = read_layout(GREETER).add_handler("btnGreet")
+    assert edits == []
+    assert GREETER.splitlines()[cursor - 1].strip() == "nameLabel.text = greeting_for(nameBox.text)"
+
+
+def test_add_handler_uses_tabs_where_the_program_does():
+    source = 'window "W", 200, 100:\n\tbutton "A" as a1 at 0, 0, 20, 20\n'
+    result = edited(source, read_layout(source).add_handler("a1", "click")[0])
+    assert result.endswith('\n\ton click a1:\n\t\tprint "a1: click"\n')
+
+
+def test_a_kind_with_no_events_has_no_handler():
+    with pytest.raises(LayoutError, match="a label has no events"):
+        read_layout(GREETER).add_handler("nameLabel")
+
+
+# ---------------------------------------------------------------------------
+# apply_edits and value writing
+# ---------------------------------------------------------------------------
+
+
+def test_apply_edits_takes_them_in_any_order():
+    source = "abc\ndef\n"
+    edits = [Edit((1, 0), (1, 1), "X"), Edit((2, 1), (2, 2), "YY"), Edit((3, 0), (3, 0), "end\n")]
+    assert apply_edits(source, edits) == "Xbc\ndYYf\nend\n"
+    assert apply_edits(source, list(reversed(edits))) == "Xbc\ndYYf\nend\n"
+
+
+def test_apply_edits_refuses_overlapping_changes():
+    with pytest.raises(LayoutError, match="overlap"):
+        apply_edits("abcdef\n", [Edit((1, 0), (1, 3), "x"), Edit((1, 2), (1, 4), "y")])
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        (True, "true"),
+        (False, "false"),
+        (3, "3"),
+        (3.0, "3"),
+        (-2.5, "-2.5"),
+        ('say "hi"\\', '"say \\"hi\\"\\\\"'),
+        (["a", 1, True], '["a", 1, true]'),
+        ([], "[]"),
+    ],
+)
+def test_format_value_round_trips_through_the_parser(value, text):
+    assert format_value(value) == text
+    source = f'window "W", 10, 10:\n    label "A" as a1 at 0, 0, 1, 1\n    a1.text = {text}\n'
+    read = read_layout(source).control("a1").properties["text"].value
+    assert read == value and type(read) is type(value if not isinstance(value, float) or value != int(value) else int(value))
+
+
+def test_quote_escapes_what_the_lexer_unescapes():
+    text = 'tab\there "q" back\\slash\r\nend'
+    assert tokenize(quote(text) + "\n")[0].value == text
+
+
+# ---------------------------------------------------------------------------
+# Where a locked control is drawn
+# ---------------------------------------------------------------------------
+
+
+def test_a_movable_control_is_shown_where_it_is():
+    assert read_layout(GREETER).control("btnGreet").shown == (120, 44, 80, 24)
+    assert read_layout(GREETER).control("clock").shown is None
+
+
+def test_a_locked_control_is_shown_where_its_sums_put_it():
+    source = (
+        'window "W", 200, 100:\n    margin = 10\n    gap = margin / 2\n'
+        '    button "A" as a1 at margin, margin + gap, 200 - 2 * margin, 24\n'
+        "    margin = 99\n"
+        '    button "B" as b1 at margin, 0, 10, 10\n'
+    )
+    layout = read_layout(source)
+    assert layout.control("a1").locked and layout.control("a1").shown == (10, 15, 180, 24)
+    assert layout.control("b1").shown == (99, 0, 10, 10)
+
+
+@pytest.mark.parametrize(
+    "setup, expr",
+    [
+        ("", "nobody"),
+        ("n = num(\"3\")", "n"),
+        ("n = 3\n    n = random_int(1, 9)", "n"),
+        ("n = 0", "10 / n"),
+        ('n = "3"', "n + 1"),
+        ("", "window.width"),
+    ],
+)
+def test_a_locked_control_that_needs_the_program_to_run_is_not_shown(setup, expr):
+    source = f'window "W", 200, 100:\n    x = 1\n    {setup}\n    button "A" as a1 at {expr}, 0, 10, 10\n'
+    item = read_layout(source).control("a1")
+    assert item.locked and item.shown is None
+
+
+# ---------------------------------------------------------------------------
+# Menus
+# ---------------------------------------------------------------------------
+
+from leopard_lang.layout import MenuSpec  # noqa: E402
+
+MENUS = '''window "Editor", 500, 400:
+    textedit as editorBox at 0, 0, 500, 380
+
+    menu "&File" as fileMenu:
+        item "&New" as mnuNew
+        # a comment inside the menu
+        separator
+        submenu "Open &Recent" as mnuRecent:
+            item "report.lep" as mnuRecent1
+        item "E&xit" as mnuExit
+
+    menu "&View" as viewMenu:
+        checkitem "Show &Toolbar" as mnuToolbar
+
+    on click mnuNew:
+        editorBox.text = ""
+
+    on click mnuExit:
+        close_window()
+
+    on change mnuToolbar:
+        editorBox.enabled = mnuToolbar.checked
+'''
+
+
+def test_menu_specs_read_what_is_there():
+    file_menu, view_menu = read_layout(MENUS).menu_specs()
+    assert (file_menu.kind, file_menu.title, file_menu.name, file_menu.original_name) == ("menu", "&File", "fileMenu", "fileMenu")
+    assert [c.kind for c in file_menu.children] == ["item", "separator", "submenu", "item"]
+    assert view_menu.children[0].kind == "checkitem"
+
+
+def test_setting_the_menus_to_what_they_are_changes_nothing():
+    layout = read_layout(MENUS)
+    assert layout.set_menus(layout.menu_specs()) == []
+
+
+def test_changing_a_title_rewrites_the_menu_blocks_only():
+    layout = read_layout(MENUS)
+    specs = layout.menu_specs()
+    specs[0].children[0].title = "&New file"
+    result = edited(MENUS, layout.set_menus(specs))
+    assert '        item "&New file" as mnuNew\n' in result
+    head, tail = MENUS.split('    menu "&File"')[0], MENUS[MENUS.index("    on click mnuNew:"):]
+    assert result.startswith(head) and result.endswith(tail)
+    assert [m.name for m in read_layout(result).menus] == ["fileMenu", "viewMenu"]
+
+
+def test_renaming_a_menu_entry_renames_its_handler_and_uses():
+    layout = read_layout(MENUS)
+    specs = layout.menu_specs()
+    specs[1].children[0].name = "mnuBar"
+    result = edited(MENUS, layout.set_menus(specs))
+    assert "mnuToolbar" not in result
+    assert "    on change mnuBar:\n        editorBox.enabled = mnuBar.checked\n" in result
+
+
+def test_adding_and_reordering_menu_entries():
+    layout = read_layout(MENUS)
+    specs = layout.menu_specs()
+    specs[1].children.append(MenuSpec("item", "Zoom &In", "mnuZoomIn"))
+    specs.append(MenuSpec("menu", "&Help", "helpMenu", [MenuSpec("item", "&About", "mnuAbout")]))
+    specs[0], specs[1] = specs[1], specs[0]
+    result = edited(MENUS, layout.set_menus(specs))
+    menus = read_layout(result).menus
+    assert [m.name for m in menus] == ["viewMenu", "fileMenu", "helpMenu"]
+    assert [c.name for c in menus[0].children] == ["mnuToolbar", "mnuZoomIn"]
+    assert menus[1].children[2].children[0].name == "mnuRecent1"
+    assert read_layout(result).menus[1].children[0].handlers == {"click": result.splitlines().index("    on click mnuNew:") + 1}
+
+
+def test_removing_a_menu_entry_takes_its_handler_unless_told_not_to():
+    layout = read_layout(MENUS)
+    specs = layout.menu_specs()
+    del specs[0].children[3]  # Exit
+    assert layout.removed_menu_handlers(specs) == {"mnuExit": [18]}
+    result = edited(MENUS, layout.set_menus(specs))
+    assert "mnuExit" not in result and "close_window" not in result
+    kept = apply_edits(MENUS, layout.set_menus(specs, remove_handlers=False))
+    assert "    on click mnuExit:\n        close_window()\n" in kept and 'as mnuExit' not in kept
+
+
+def test_removing_every_menu():
+    result = edited(MENUS, read_layout(MENUS).set_menus([]))
+    assert "menu" not in result and "mnu" not in result
+    assert result == 'window "Editor", 500, 400:\n    textedit as editorBox at 0, 0, 500, 380\n'
+
+
+def test_menus_added_to_a_window_that_had_none_go_after_the_declarations():
+    specs = [MenuSpec("menu", "&File", "fileMenu", [MenuSpec("item", 'Say "hi"', "mnuHi"), MenuSpec("separator")])]
+    result = edited(GREETER, read_layout(GREETER).set_menus(specs))
+    lines = result.splitlines()
+    assert lines[7:11] == ['    menu "&File" as fileMenu:', '        item "Say \\"hi\\"" as mnuHi', "        separator", ""]
+    assert lines[:7] + lines[10:] == GREETER.splitlines()
+
+
+@pytest.mark.parametrize(
+    "specs, message",
+    [
+        ([MenuSpec("item", "Loose", "loose1")], "only menus can sit on the menu bar"),
+        ([MenuSpec("menu", "Empty", "emptyMenu")], "needs at least one entry"),
+        ([MenuSpec("menu", "M", "m1", [MenuSpec("item", "A", "editorBox")])], "already used"),
+        ([MenuSpec("menu", "M", "m1", [MenuSpec("item", "A", "a1"), MenuSpec("item", "B", "a1")])], "both named 'a1'"),
+        ([MenuSpec("menu", "M", "m1", [MenuSpec("item", "A", "two words")])], "cannot be used as a name"),
+        ([MenuSpec("menu", "M", "m1", [MenuSpec("menu", "Inner", "m2", [MenuSpec("separator")])])], "use a submenu"),
+        ([MenuSpec("menu", "M", "m1", [MenuSpec("item", "A", "a1", [MenuSpec("separator")])])], "cannot hold other entries"),
+    ],
+)
+def test_set_menus_refusals(specs, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(MENUS).set_menus(specs)
+
+
+def test_a_menu_entry_may_take_the_name_another_entry_had():
+    layout = read_layout(MENUS)
+    specs = layout.menu_specs()
+    del specs[0].children[3]  # Exit goes...
+    specs[0].children[0].name = "mnuExit"  # ...and New takes its name
+    result = edited(MENUS, layout.set_menus(specs))
+    assert '        item "&New" as mnuExit\n' in result
+    assert result.count("on click mnuExit:") == 1 and 'editorBox.text = ""' in result
+    assert "close_window" not in result
