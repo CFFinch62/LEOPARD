@@ -14,8 +14,9 @@ fixed-vocabulary state machine.
 **New in 0.7.0:** a [visual designer](#draw-your-window-the-designer) in the
 IDE, and [modules](#programs-in-more-than-one-file-modules), so a program can
 be split across files. 0.7.1 adds copy and paste of controls in the designer,
-0.7.2 an Align menu, and 0.7.3 a tab-order editor.
-The [v0.7.3 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.3)
+0.7.2 an Align menu, 0.7.3 a tab-order editor, and 0.7.4 Front / back
+commands.
+The [v0.7.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.4)
 has the latest release notes and the `.deb`; the
 [v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0)
 describes the designer and modules.
@@ -137,11 +138,11 @@ program still has one window. See
 ## Installing
 
 On Debian, Ubuntu or Linux Mint, the quickest way is the `.deb` from the
-[v0.7.3 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.3),
+[v0.7.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.4),
 which installs the `leopard` command and the IDE:
 
 ```bash
-sudo dpkg -i leopard-lang_0.7.3-1_all.deb
+sudo dpkg -i leopard-lang_0.7.4-1_all.deb
 sudo apt-get install -f
 ```
 
