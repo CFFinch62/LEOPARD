@@ -11,6 +11,10 @@ application by **Brandon Watts** — this time a real language, with variables,
 expressions, control flow, functions, and lists, rather than a
 fixed-vocabulary state machine.
 
+**New in 0.7.0:** a [visual designer](#draw-your-window-the-designer) in the
+IDE, and [modules](#programs-in-more-than-one-file-modules), so a program can
+be split across files.
+
 ```
 window "Hello", 300, 100:
     label "Hello, world!" as greeting at 10, 10, 200, 24
@@ -57,11 +61,76 @@ It's about 2,200 lines of readable, heavily commented Leopard. It's a good
 program to open once you've worked through a few lessons, to see the language
 used for serious work.
 
+## Draw your window: the designer
+
+<img src="screenshots/designer.png" alt="The Leopard IDE with the Greeter program's code on the left and the designer on the right: a toolbox of controls, the properties of the selected Greet button, and a picture of the window with the button selected" width="100%"/>
+
+The Leopard IDE has a visual designer. Press **Designer** on the toolbar (or
+`F7`) and a picture of your program's window opens beside the code.
+
+- **Draw controls.** Pick a kind from the toolbox and drag on the window.
+  Move and resize with the mouse or the arrow keys, on a 5-pixel grid.
+- **Set properties.** Name, caption, place, size, colour and more, in a table
+  under the toolbox. Renaming a control renames it everywhere the program
+  uses it.
+- **Go to the code.** Double-click a button and the editor jumps to its
+  `on click` handler, writing an empty one first if there is none.
+- **Build menus** in a menu editor.
+
+There is no separate design file. The designer writes ordinary Leopard into
+your `.lep` file as you work, and follows along when you type in the code
+instead:
+
+```
+button "Greet" as btnGreet at 120, 44, 80, 24
+```
+
+It changes only the lines a change needs; your comments, spacing and other
+code stay as they were. (One exception: the menu editor rewrites `menu` blocks
+whole, so a comment inside one is lost.) Not in this first version: copy and
+paste of controls, alignment commands, and a tab-order editor. See
+[The Designer](user-docs/IDE_GUIDE.md#the-designer) in the IDE guide.
+
+## Programs in more than one file: modules
+
+A `use` line at the top of a file brings in another `.lep` file's functions
+and values. You reach them through the file's name and a dot:
+
+```
+use "shapes.lep"
+
+print shapes.area(4, 2.5)
+print shapes.perimeter(4, 2.5)
+```
+
+`shapes.lep` is an ordinary Leopard script:
+
+```
+function area(w, h):
+    return w * h
+
+function perimeter(w, h):
+    return 2 * (w + h)
+```
+
+- Each file's functions belong to that file, so two files can both have a
+  function called `area` without colliding.
+- `use "shapes.lep" as s` gives the module a shorter name.
+- A mistake inside a module is reported with its file:
+  `In shapes.lep, line 4: ...`
+- `leopard check` checks the files a program uses, and `leopard build` packs
+  them into the executable.
+
+A module holds code only: functions and values, never a window. A Leopard
+program still has one window. See
+[examples/modules_demo.lep](examples/modules_demo.lep) and section 18 of the
+[language reference](user-docs/LANGUAGE_SPEC.md).
+
 ## Installing
 
 ```bash
-git clone https://github.com/CFFinch62/Leopard.git
-cd Leopard
+git clone https://github.com/CFFinch62/LEOPARD.git
+cd LEOPARD
 ```
 
 Leopard is a standard pip package (`leopard-lang`), split into optional
@@ -108,9 +177,10 @@ broken.lep:12: expected an expression, found 'NEWLINE'
 ## Editor support
 
 [editors/vscode](editors/vscode) is a VS Code extension for `.lep` files:
-syntax highlighting for all 147 reserved words split by role, control-name and
+syntax highlighting for all 163 reserved words split by role, control-name and
 turtle-method awareness, snippets for windows, controls, events and turtle
-drawing, and Run / Check / Build commands wired to the Problems panel.
+drawing, and Run / Check / Build commands wired to the Problems panel. An
+error inside a file brought in with `use` is marked in that file.
 
 ## Learning Leopard
 
@@ -123,8 +193,8 @@ drawing, and Run / Check / Build commands wired to the Problems panel.
   things are the way they are), rather than a flat reference.
 - **[user-docs/IDE_GUIDE.md](user-docs/IDE_GUIDE.md)** — a tour of the Leopard
   IDE itself (below), for when you're ready to move past a plain text editor.
-- **[examples/](examples/)** — twenty-one sample programs, from bare-script
-  fundamentals through every window kind, graphics, sound, and serial ports and
+- **[examples/](examples/)** — twenty-two sample programs, from bare-script
+  fundamentals and modules through every window kind, graphics, sound, and serial ports and
   networking, ending with the Leopard Instruments display above. See that
   folder's own README for the full, ordered list.
 
@@ -132,8 +202,9 @@ drawing, and Run / Check / Build commands wired to the Problems panel.
 
 Leopard is fully usable from the command line with any text editor, but a
 dedicated IDE also lives in this repo, at `src/leopard_ide/` — syntax
-highlighting, a run/build toolbar, a file browser, an in-app documentation
-viewer (the three files linked above, under Learning Leopard), and the
+highlighting, a run/build toolbar, the
+[visual designer](#draw-your-window-the-designer), a file browser, an in-app
+documentation viewer (the three files linked above, under Learning Leopard), and the
 example curriculum above.
 
 ```bash
@@ -160,6 +231,8 @@ LANGUAGES/Leopard/
   pyproject.toml
   src/leopard_lang/
     tokens.py, lexer.py, ast_nodes.py, parser.py    <- lexer/parser
+    modules.py                                       <- `use`: finding and loading other files
+    layout.py                                        <- reads and edits a window's layout in source text (for the designer)
     errors.py, environment.py, interpreter.py        <- runtime core
     builtins_core.py, builtins_files.py              <- non-GUI builtins
     cli.py                                           <- `leopard` command
@@ -167,6 +240,7 @@ LANGUAGES/Leopard/
     gui/                                              <- windows, menus, turtle, text window, sound
   src/leopard_ide/                                    <- the Leopard IDE (`leopard-ide` command)
     main.py, app/                                     <- editor, file browser, doc viewer, etc.
+    app/designer/                                     <- the visual designer
   tests/
   build_ide.py                                        <- standalone PyInstaller build of the IDE
   packaging/                                          <- .deb build (see packaging/README.md)
@@ -179,7 +253,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-513 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+847 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 
