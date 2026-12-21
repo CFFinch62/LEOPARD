@@ -903,3 +903,91 @@ def test_aligning_what_is_already_aligned_changes_nothing(designer):
     assert panel.align_selected("left")
     assert editor.toPlainText() == GREETER
     assert not editor.document().isUndoAvailable()
+
+
+# ---------------------------------------------------------------------------
+# Tab order
+# ---------------------------------------------------------------------------
+
+TABBED = '''window "Form", 400, 300:
+    label "Name:" as nameLabel at 10, 30, 60, 24
+    textbox as nameBox at 80, 30, 120, 24
+    button "OK" as okButton at 300, 200, 80, 25
+    checkbox "Member" as member at 220, 32, 100, 24
+    listbox as choices at 10, 100, 120, 80
+'''
+
+
+def tab_dialog(qapp):
+    from leopard_ide.app.designer.tab_order import TabOrderDialog
+
+    layout = read_layout(TABBED)
+    entries = [(name, f"{name} ({layout.control(name).kind})") for name in layout.tab_order()]
+    return TabOrderDialog(entries, layout.reading_order())
+
+
+def test_tab_order_dialog_lists_the_stops_numbered_and_gives_them_back_unchanged(qapp):
+    dialog = tab_dialog(qapp)
+    assert [dialog.list.item(row).text() for row in range(4)] == [
+        "1.  nameBox (textbox)", "2.  okButton (button)", "3.  member (checkbox)", "4.  choices (listbox)",
+    ]
+    assert dialog.names() == ["nameBox", "okButton", "member", "choices"]
+    assert not dialog.up_button.isEnabled() and dialog.down_button.isEnabled()  # the first is selected
+
+
+def test_tab_order_dialog_moves_a_control_and_renumbers(qapp):
+    dialog = tab_dialog(qapp)
+    dialog.list.setCurrentRow(1)
+    dialog.down_button.click()
+    dialog.down_button.click()
+    assert dialog.names() == ["nameBox", "member", "choices", "okButton"]
+    assert dialog.list.currentRow() == 3 and not dialog.down_button.isEnabled()
+    assert dialog.list.item(3).text() == "4.  okButton (button)"
+    dialog.up_button.click()
+    assert dialog.names() == ["nameBox", "member", "okButton", "choices"]
+
+
+def test_tab_order_dialog_offers_reading_order_until_it_is_in_it(qapp):
+    dialog = tab_dialog(qapp)
+    dialog.list.setCurrentRow(3)
+    assert dialog.reading_button.isEnabled()
+    dialog.reading_button.click()
+    assert dialog.names() == ["nameBox", "member", "choices", "okButton"]
+    assert dialog.list.currentItem().text() == "3.  choices (listbox)"  # the same control stays selected
+    assert not dialog.reading_button.isEnabled()
+
+
+def test_a_new_tab_order_is_written_into_the_program_as_one_undo_step(designer):
+    panel, editor = designer(TABBED)
+    asked = []
+    panel.ask_tab_order = lambda entries, reading: asked.append((entries, reading)) or reading
+    panel.tab_order_button.click()
+    assert [entry[0] for entry in asked[0][0]] == ["nameBox", "okButton", "member", "choices"]
+    assert asked[0][0][1][1] == 'okButton   (button "OK")'
+    assert panel.layout_now().tab_order() == ["nameBox", "member", "choices", "okButton"]
+    assert sorted(editor.toPlainText().splitlines()) == sorted(TABBED.splitlines())  # lines moved, none changed
+    assert panel.canvas._preview.has("okButton")
+    editor.undo()
+    assert editor.toPlainText() == TABBED
+
+
+def test_cancelling_the_tab_order_editor_changes_nothing(designer):
+    panel, editor = designer(TABBED)
+    panel.ask_tab_order = lambda entries, reading: None
+    panel.edit_tab_order()
+    assert editor.toPlainText() == TABBED
+
+
+def test_a_tab_order_the_program_cannot_have_is_refused_with_a_reason(designer):
+    text = TABBED + '    nameBox.text = "?"\n    button "Last" as lastButton at 10, 200, 80, 25\n'
+    panel, editor = designer(text)
+    assert not panel.set_tab_order(["okButton", "member", "choices", "lastButton", "nameBox"])
+    assert editor.toPlainText() == text
+    assert "line 7 uses it" in panel.banner.text()
+
+
+def test_the_tab_order_button_needs_two_stops(designer):
+    panel, _ = designer(NEW_WINDOW)  # one label: nothing for Tab to stop at
+    assert not panel.tab_order_button.isEnabled()
+    panel, _ = designer()  # the Greeter: a textbox and a button
+    assert panel.tab_order_button.isEnabled()

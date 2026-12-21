@@ -49,6 +49,7 @@ from .canvas import DesignCanvas
 from .menu_editor import MenuEditorDialog
 from .preview import FormPreview
 from .properties import PropertiesTable, rows_for
+from .tab_order import TabOrderDialog
 
 # Toolbox order, and what a control dropped with a click (not drawn) starts as.
 TOOLBOX_CONTROLS = [
@@ -179,6 +180,10 @@ class DesignerPanel(QWidget):
         buttons.addWidget(self.menus_button)
         buttons.addWidget(self.align_button)
         toolbox_layout.addLayout(buttons)
+        self.tab_order_button = QPushButton("Tab order...", self)
+        self.tab_order_button.setToolTip("Choose the order the Tab key visits the controls in")
+        self.tab_order_button.clicked.connect(self.edit_tab_order)
+        toolbox_layout.addWidget(self.tab_order_button)
 
         side = QSplitter(Qt.Orientation.Vertical, self)
         side.addWidget(toolbox_box)
@@ -333,6 +338,7 @@ class DesignerPanel(QWidget):
     def _refresh_properties(self) -> None:
         self.menus_button.setEnabled(self._layout is not None)
         self.align_button.setEnabled(self._alignable() >= 1)
+        self.tab_order_button.setEnabled(self._layout is not None and len(self._layout.tab_order()) >= 2)
         if self._layout is None:
             self.properties_heading.setText("")
             self.properties.show_rows([])
@@ -464,6 +470,36 @@ class DesignerPanel(QWidget):
             return text
 
         self._apply(make, select=[])
+
+    # -- tab order ----------------------------------------------------------------
+
+    def edit_tab_order(self) -> None:
+        """Open the tab-order editor, and write the order it comes back with."""
+        layout = self._current()
+        if layout is None:
+            return
+        stops = layout.tab_order()
+        if len(stops) < 2:
+            self._show_problem("This window has fewer than two controls for the Tab key to stop at.")
+            return
+        entries = []
+        for name in stops:
+            item = layout.control(name)
+            caption = f' "{item.caption}"' if item.caption and item.kind != "bmpbutton" else ""
+            entries.append((name, f"{name}   ({item.kind}{caption})"))
+        names = self.ask_tab_order(entries, layout.reading_order())
+        if names is not None:
+            self.set_tab_order(names)
+
+    def ask_tab_order(self, entries: list[tuple[str, str]], reading_order: list[str]) -> Optional[list[str]]:
+        dialog = TabOrderDialog(entries, reading_order, self)
+        if dialog.exec() != TabOrderDialog.DialogCode.Accepted:
+            return None
+        return dialog.names()
+
+    def set_tab_order(self, names: list[str]) -> bool:
+        """Make the Tab key visit the controls in this order, as one undo step."""
+        return self._apply(lambda layout: apply_edits(layout.source, layout.set_tab_order(names)))
 
     # -- aligning -----------------------------------------------------------------
 
@@ -687,9 +723,13 @@ class DesignerPanel(QWidget):
             paste.setEnabled(self.can_paste())
             menu.addSeparator()
             menus = menu.addAction("Menus...")
+            tab_order = menu.addAction("Tab order...")
+            tab_order.setEnabled(len(self._layout.tab_order()) >= 2)
             chosen = menu.exec(position)
             if chosen is menus:
                 self.edit_menus()
+            elif chosen is tab_order:
+                self.edit_tab_order()
             elif chosen is paste:
                 self.paste()
             return

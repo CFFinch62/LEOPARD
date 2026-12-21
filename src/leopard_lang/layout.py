@@ -59,6 +59,11 @@ DEFAULT_EVENTS = {
 }
 
 
+# Kinds the Tab key stops at when the program runs (the others cannot take the keyboard).
+TAB_STOP_KINDS = frozenset(
+    {"textbox", "textedit", "button", "bmpbutton", "listbox", "combobox", "radiobutton", "checkbox"}
+)
+
 # What `WindowLayout.align` can do, and the fewest controls each needs.
 ALIGNMENTS = {
     "left": 2, "right": 2, "top": 2, "bottom": 2, "centres": 2, "middles": 2,
@@ -549,6 +554,86 @@ class WindowLayout:
         for name, changes in new.items():
             edits += self.set_geometry(name, **{key: _round(value) for key, value in changes.items()})
         return edits
+
+    # -- tab order ----------------------------------------------------------------
+    #
+    # Leopard has no tab-order setting: the Tab key visits controls in the order they
+    # are declared. So the order is changed by exchanging declaration lines, and only
+    # among the controls Tab stops at. Every other line, and every other control's
+    # place in the file, stays as it was (order also decides which control is drawn
+    # on top, so a groupbox must not drift past the controls that sit on it).
+
+    def tab_order(self) -> list[str]:
+        """The controls the Tab key stops at, in the order it visits them."""
+        return [item.name for item in self.controls if item.kind in TAB_STOP_KINDS]
+
+    def reading_order(self) -> list[str]:
+        """The tab stops as a reader would take them: row by row, left to right.
+        Controls whose tops are within half a control's height count as one row. A
+        control with no knowable place goes last."""
+        stops = [item for item in self.controls if item.kind in TAB_STOP_KINDS]
+        placed = sorted((item for item in stops if item.shown is not None), key=lambda item: item.shown[1])
+        rows: list[list[ControlItem]] = []
+        for item in placed:
+            head = rows[-1][0] if rows else None
+            if head is not None and item.shown[1] < head.shown[1] + head.shown[3] / 2:
+                rows[-1].append(item)
+            else:
+                rows.append([item])
+        ordered = [item for row in rows for item in sorted(row, key=lambda item: item.shown[0])]
+        return [item.name for item in ordered + [item for item in stops if item.shown is None]]
+
+    def set_tab_order(self, names: list[str]) -> list[Edit]:
+        """Make the Tab key visit the tab stops in the order of `names`, which must be
+        `tab_order()` rearranged. Refused if it would put a control's declaration
+        after a line that needs it, or move one whose place is calculated to before
+        the lines its calculation may depend on."""
+        current = self.tab_order()
+        if sorted(names) != sorted(current):
+            raise LayoutError("the new order must be the same controls, each once")
+        slots = [self.control(name).line for name in current]
+        edits: list[Edit] = []
+        for line, name in zip(slots, names):
+            item = self.control(name)
+            if item.line == line:
+                continue
+            if item.locked and line < item.line:
+                raise LayoutError(
+                    f"'{name}' is placed by a calculation in the program, so it cannot come earlier in the order"
+                )
+            text = self._lines[item.line - 1]
+            edits.append(Edit((line, 0), (line, len(self._lines[line - 1])), text))
+        if not edits:
+            return []
+        after = read_layout(apply_edits(self.source, edits))
+        for name in names:
+            new, old = after.control(name), self.control(name)
+            if new.shown != old.shown:
+                raise LayoutError(f"'{name}' would end up somewhere else, because its place is calculated")
+            if new.line > old.line:
+                used = after._first_use_before(name, new.line)
+                if used is not None:
+                    raise LayoutError(
+                        f"'{name}' cannot go that late in the order: line {used} uses it, "
+                        "and a control must be declared before the line that uses it"
+                    )
+        return edits
+
+    def _first_use_before(self, name: str, line: int) -> Optional[int]:
+        """The first line above `line` that would run before it and mentions `name`
+        (so not a line inside a function, an event handler or a menu), if any."""
+        body = self._window.body
+        mentions = sorted(token.line for token in self._name_tokens(name))
+        for index, stmt in enumerate(body):
+            if stmt.line >= line:
+                break
+            if isinstance(stmt, (ast.FunctionDecl, ast.EventHandler, ast.MenuDecl)):
+                continue
+            end = body[index + 1].line - 1 if index + 1 < len(body) else self.end_line
+            for mention in mentions:
+                if stmt.line <= mention <= end:
+                    return mention
+        return None
 
     def set_caption(self, name: str, caption: str) -> list[Edit]:
         item = self.control(name)

@@ -9,6 +9,7 @@ from leopard_lang import ast_nodes as ast
 from leopard_lang.errors import LeopardSyntaxError
 from leopard_lang.layout import (
     ALIGNMENTS,
+    TAB_STOP_KINDS,
     COMPONENT_KINDS,
     CONTROL_KINDS,
     Edit,
@@ -924,3 +925,166 @@ def test_one_control_can_be_centred_in_the_window():
 def test_align_refusals(names, how, message):
     with pytest.raises(LayoutError, match=message):
         read_layout(ALIGNABLE).align(names, how)
+
+
+# ---------------------------------------------------------------------------
+# Tab order
+# ---------------------------------------------------------------------------
+
+TABBED = '''# A form
+window "Form", 400, 300:
+    groupbox "Who" as whoBox at 5, 5, 390, 80
+    label "Name:" as nameLabel at 10, 30, 60, 24
+    textbox as nameBox at 80, 30, 120, 24   # the name
+    button "OK" as okButton at 300, 200, 80, 25
+    checkbox "Member" as member at 220, 32, 100, 24
+    timer as clock
+    listbox as choices at 10, 100, 120, 80
+
+    nameBox.text = "?"
+
+    on click okButton:
+        print nameBox.text
+'''
+
+
+def test_tab_order_is_the_declaration_order_of_the_controls_tab_stops_at():
+    assert read_layout(TABBED).tab_order() == ["nameBox", "okButton", "member", "choices"]
+
+
+def test_reading_order_goes_row_by_row_then_left_to_right():
+    # member's top (32) is within half of nameBox's height of nameBox's top (30): one row.
+    assert read_layout(TABBED).reading_order() == ["nameBox", "member", "choices", "okButton"]
+
+
+def test_set_tab_order_exchanges_only_those_declaration_lines():
+    layout = read_layout(TABBED)
+    after = apply_edits(TABBED, layout.set_tab_order(["nameBox", "member", "choices", "okButton"]))
+    assert after == '''# A form
+window "Form", 400, 300:
+    groupbox "Who" as whoBox at 5, 5, 390, 80
+    label "Name:" as nameLabel at 10, 30, 60, 24
+    textbox as nameBox at 80, 30, 120, 24   # the name
+    checkbox "Member" as member at 220, 32, 100, 24
+    listbox as choices at 10, 100, 120, 80
+    timer as clock
+    button "OK" as okButton at 300, 200, 80, 25
+
+    nameBox.text = "?"
+
+    on click okButton:
+        print nameBox.text
+'''
+    again = read_layout(after)
+    assert again.tab_order() == ["nameBox", "member", "choices", "okButton"]
+    # Nothing about any control changed but where its line is.
+    for name in ("whoBox", "nameLabel", "nameBox", "okButton", "member", "clock", "choices"):
+        before, now = layout.control(name), again.control(name)
+        assert (now.kind, now.caption, now.shown, set(now.properties)) == (
+            before.kind, before.caption, before.shown, set(before.properties)
+        )
+    assert again.control("okButton").handlers == {"click": 13}
+    assert again.control("whoBox").line == 3 and again.control("nameLabel").line == 4  # stayed put
+
+
+def test_set_tab_order_to_the_same_order_changes_nothing():
+    layout = read_layout(TABBED)
+    assert layout.set_tab_order(layout.tab_order()) == []
+
+
+@pytest.mark.parametrize(
+    "names",
+    [["nameBox", "okButton"], ["nameBox", "okButton", "member", "choices", "whoBox"],
+     ["nameBox", "nameBox", "member", "choices"], []],
+)
+def test_set_tab_order_wants_the_same_controls_each_once(names):
+    with pytest.raises(LayoutError, match="same controls"):
+        read_layout(TABBED).set_tab_order(names)
+
+
+def test_a_control_is_not_moved_below_a_line_that_uses_it():
+    source = TABBED.replace('    nameBox.text = "?"\n', "").replace(
+        "    checkbox", '    nameBox.text = "?"\n    checkbox'
+    )
+    layout = read_layout(source)
+    with pytest.raises(LayoutError, match="line 7 uses it"):
+        layout.set_tab_order(["okButton", "member", "choices", "nameBox"])
+    # Uses inside an event handler run later, so they are no obstacle.
+    assert layout.set_tab_order(["nameBox", "member", "choices", "okButton"])
+
+
+def test_a_control_placed_by_a_calculation_may_go_later_but_not_earlier():
+    source = '''window "Form", 400, 300:
+    button "A" as a at 10, 10, 80, 25
+    gap = 100
+    button "B" as b at gap, 10, 80, 25
+    button "C" as c at 200, 10, 80, 25
+'''
+    layout = read_layout(source)
+    with pytest.raises(LayoutError, match="'b' is placed by a calculation"):
+        layout.set_tab_order(["b", "a", "c"])
+    after = read_layout(apply_edits(source, layout.set_tab_order(["a", "c", "b"])))
+    assert after.tab_order() == ["a", "c", "b"]
+    assert after.control("b").shown == (100, 10, 80, 25)
+
+
+def test_a_calculated_place_that_would_come_out_different_is_refused():
+    source = '''window "Form", 400, 300:
+    gap = 100
+    button "B" as b at gap, 10, 80, 25
+    gap = 200
+    button "C" as c at 300, 10, 80, 25
+'''
+    with pytest.raises(LayoutError, match="'b' would end up somewhere else"):
+        read_layout(source).set_tab_order(["c", "b"])
+
+
+def test_tab_stop_kinds_are_the_kinds_the_running_controls_take_tab_focus_for():
+    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtCore import Qt
+
+    from leopard_lang.gui.window_builder import make_control_widget
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    takes_tab = set()
+    for kind in CONTROL_KINDS:
+        widget = make_control_widget(kind, None, 50, 50)
+        if widget.focusPolicy() & Qt.FocusPolicy.TabFocus:
+            takes_tab.add(kind)
+        widget.deleteLater()
+    assert takes_tab == set(TAB_STOP_KINDS)
+
+
+def test_the_running_window_tabs_in_the_order_that_was_set():
+    """The point of it all: after `set_tab_order`, the real window's Tab key agrees."""
+    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
+    from leopard_lang.gui.app_host import run_window
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def tab_chain(source):
+        window = run_window(parse(tokenize(source)), existing_app=app)
+        try:
+            layout = read_layout(source)
+            by_widget = {}
+            children = [w for w in window.children() if isinstance(w, QtWidgets.QWidget)]
+            controls = [item for item in layout.controls if not item.is_component]
+            assert len(children) == len(controls)
+            for widget, item in zip(children, controls):  # children are in creation order
+                by_widget[widget] = item.name
+            first = next(w for w in children if by_widget[w] in layout.tab_order())
+            chain, widget = [], first
+            while True:
+                if widget in by_widget and by_widget[widget] in layout.tab_order():
+                    chain.append(by_widget[widget])
+                widget = widget.nextInFocusChain()
+                if widget is first:
+                    return chain
+        finally:
+            window.close()
+            window.deleteLater()
+
+    assert tab_chain(TABBED) == ["nameBox", "okButton", "member", "choices"]
+    wanted = ["choices", "nameBox", "member", "okButton"]
+    changed = apply_edits(TABBED, read_layout(TABBED).set_tab_order(wanted))
+    assert tab_chain(changed) == wanted

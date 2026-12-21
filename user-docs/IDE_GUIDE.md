@@ -144,6 +144,20 @@ toolbox (or right-click and choose **Align**):
 Each is one step to undo. A control whose place is worked out by the
 program is left where it is, and the others line up without it.
 
+**Tab order.** When a program runs, the Tab key moves from control to
+control in the order they are written in the code. Press **Tab order...**
+under the toolbox (or right-click the window) to change it. The list shows
+the controls Tab stops at, first at the top: drag one, or select it and
+press **Move up** or **Move down**. **Top to bottom** puts them in reading
+order, row by row and left to right.
+
+The designer changes the order by exchanging those controls' lines in the
+code; labels, groupboxes and everything else stay where they are. It will
+not move a control below a line that already uses it (such as
+`nameBox.text = "?"`), and says so if you ask for that. Labels, groupboxes
+and graphics are not in the list because Tab does not stop at them. Inside a
+textedit, Tab types a tab instead of moving on.
+
 **Properties.** Under the toolbox are the properties of what is selected:
 its name, caption, place and size, and settings such as `color`,
 `enabled` or a listbox's `items` (typed with commas between them). With
