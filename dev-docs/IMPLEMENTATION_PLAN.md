@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (873 passed, 2 skipped). Version 0.7.1 adds copy, cut and paste of controls to the designer (not tried by hand): `packaging/leopard-lang_0.7.1-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0 and v0.7.1 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is the 0.7.0 build, without copy and paste (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (873 passed, 2 skipped). Version 0.7.1 adds copy, cut and paste of controls to the designer (not tried by hand): `packaging/leopard-lang_0.7.1-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0 and v0.7.1 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is rebuilt at 0.7.1, with copy and paste (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -941,7 +941,7 @@ result (button click gave "Hello, Chuck!").
       installed 0.7.0 `.deb`, on 2026-12-21: "it seems to work fine". No list of what was
       exercised; everything above was otherwise verified headlessly and by screenshots.
 - [x] Copy, cut and paste of controls (added 2026-12-21, version 0.7.1; in the 0.7.1 `.deb`,
-      and the v0.7.1 release; not in the packaged IDE). `WindowLayout.copy_controls` / `paste_controls`; `Ctrl+C/X/V`
+      the v0.7.1 release and the rebuilt packaged IDE). `WindowLayout.copy_controls` / `paste_controls`; `Ctrl+C/X/V`
       and the right-click menu on the canvas; the IDE's Edit menu follows whichever of code and
       design was used last. A copy carries kind, caption, place, size and plainly-set
       properties; not event handlers, and not a property the program works out. Verified
