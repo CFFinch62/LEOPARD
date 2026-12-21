@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (924 passed, 2 skipped). Version 0.7.3 adds a tab-order editor to the designer and keeps the console below the editor whenever the designer is shown (owner's request, 2026-12-21); 0.7.2 added alignment commands and 0.7.1 copy, cut and paste of controls (none tried by hand): `packaging/leopard-lang_0.7.3-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0 to v0.7.3 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 and installed in the owner's VS Code (not tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is rebuilt at 0.7.3, with the tab-order editor (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (944 passed, 2 skipped). Front / back (z-order) commands were added to the designer after 0.7.3 and are in the source only (not tried by hand). Version 0.7.3 adds a tab-order editor to the designer and keeps the console below the editor whenever the designer is shown (owner's request, 2026-12-21); 0.7.2 added alignment commands and 0.7.1 copy, cut and paste of controls (none tried by hand): `packaging/leopard-lang_0.7.3-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0 to v0.7.3 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 and installed in the owner's VS Code (not tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is rebuilt at 0.7.3, with the tab-order editor (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -958,8 +958,13 @@ result (button click gave "Hello, Chuck!").
       alone. Refused when a control would land below a line that uses it, or a calculated
       place would move earlier or change. `designer/tab_order.py` is the dialog; a test checks
       the running window's real focus chain. Verified headlessly only.
-- [ ] No z-order commands (order is declaration order, which the tab-order editor also
-      changes among tab-stop controls).
+- [x] Z-order commands (added 2026-12-21, after 0.7.3; in the source only, not in the 0.7.3
+      `.deb`, release or packaged IDE). Later declarations are drawn on top, so
+      `WindowLayout.restack(names, how)` (`STACKINGS`: front, forward, backward, back) moves
+      only the chosen declaration lines; the other controls keep their order, hence their tab
+      order. Forward/backward step past the nearest overlapping control. Same refusals as tab
+      order (`_check_moved`). A **Front / back** button and right-click submenu. A test checks
+      the running window. Verified headlessly only.
 - [ ] The menu editor rewrites `menu` blocks whole, so a comment inside one is lost when the
       menus are changed.
 - [ ] A control cannot be placed *inside* a groupbox as its child: Leopard has no containers, a

@@ -163,6 +163,24 @@ not move a control below a line that already uses it (such as
 and graphics are not in the list because Tab does not stop at them. Inside a
 textedit, Tab types a tab instead of moving on.
 
+**Front and back.** Where two controls overlap, the one written later in
+the code is drawn in front and gets the mouse. Select a control and press
+**Front / back** under the toolbox (or right-click and choose
+**Front / back**):
+
+| Choose | And the control |
+|---|---|
+| Bring to front | goes in front of every other control |
+| Bring forward one | steps in front of the nearest control covering it |
+| Send backward one | steps behind the nearest control it covers |
+| Send to back | goes behind every other control |
+
+The usual need is a groupbox that hides the controls placed on it: select
+the groupbox and choose **Send to back**. The designer does this by moving
+that one control's line in the code, so the other controls keep their tab
+order; a control you bring to the front becomes the last one Tab reaches.
+As with tab order, a line is not moved below a line that uses the control.
+
 **Properties.** Under the toolbox are the properties of what is selected:
 its name, caption, place and size, and settings such as `color`,
 `enabled` or a listbox's `items` (typed with commas between them). With

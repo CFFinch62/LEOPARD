@@ -1063,3 +1063,63 @@ def test_a_console_already_below_stays_put_when_the_designer_comes_and_goes(ide,
     ide.toggle_designer_action.setChecked(False)
     qapp.processEvents()
     assert ide.content_splitter is splitter and console_is_below(ide)  # nothing was rebuilt
+
+
+# ---------------------------------------------------------------------------
+# Front and back
+# ---------------------------------------------------------------------------
+
+STACKED = '''window "Form", 400, 300:
+    button "OK" as okButton at 30, 40, 80, 25
+    label "Far" as farLabel at 300, 200, 50, 20
+    timer as clock
+    groupbox "Who" as whoBox at 5, 5, 200, 100
+'''
+
+
+def stack_actions(panel) -> dict:
+    panel.stack_menu.aboutToShow.emit()
+    return {action.text(): action for action in panel.stack_menu.actions()}
+
+
+def test_send_to_back_from_the_menu_is_one_undo_step_and_uncovers_what_was_hidden(designer):
+    panel, editor = designer(STACKED)
+    spot = centre(panel, "okButton")
+    assert panel.canvas.control_at(spot) == "whoBox"  # the groupbox is over the button
+    panel.canvas.select(["whoBox"])
+    stack_actions(panel)["Send to back"].trigger()
+    assert [c.name for c in panel.layout_now().controls] == ["whoBox", "okButton", "farLabel", "clock"]
+    assert panel.canvas.control_at(spot) == "okButton"
+    assert panel.canvas.selection() == ["whoBox"]
+    editor.undo()
+    assert editor.toPlainText() == STACKED
+
+
+def test_the_front_back_menu_offers_only_what_the_selection_allows(designer):
+    panel, _ = designer(STACKED)
+    assert not panel.stack_button.isEnabled()  # nothing selected
+    panel.canvas.select(["clock"])
+    assert not panel.stack_button.isEnabled()  # a timer is not on the window
+
+    panel.canvas.select(["okButton"])
+    assert panel.stack_button.isEnabled()
+    assert all(action.isEnabled() for action in stack_actions(panel).values())
+
+    panel.canvas.select(["okButton", "farLabel"])
+    enabled = {text for text, action in stack_actions(panel).items() if action.isEnabled()}
+    assert enabled == {"Bring to front", "Send to back"}
+
+
+def test_every_stacking_is_on_the_menu():
+    from leopard_ide.app.designer.panel import STACK_MENU
+    from leopard_lang.layout import STACKINGS
+
+    assert [entry[0] for entry in STACK_MENU] == list(STACKINGS)
+
+
+def test_a_step_with_nothing_to_step_past_says_so_and_changes_nothing(designer):
+    panel, editor = designer(STACKED)
+    panel.canvas.select(["farLabel"])
+    assert not panel.restack_selected("forward")
+    assert editor.toPlainText() == STACKED
+    assert "nothing that overlaps 'farLabel' is in front of it" in panel.banner.text()

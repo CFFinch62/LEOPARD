@@ -83,6 +83,13 @@ ALIGN_MENU = [
     ("window_across", "Centre in the window, across"),
     ("window_down", "Centre in the window, down"),
 ]
+# The Front / back menu: (what to do, how it reads, whether it needs exactly one control).
+STACK_MENU = [
+    ("front", "Bring to front", False),
+    ("forward", "Bring forward one", True),
+    ("backward", "Send backward one", True),
+    ("back", "Send to back", False),
+]
 NEW_WINDOW = 'window "My Window", 400, 300:\n    label "Hello" as label1 at 10, 10, 100, 24\n'
 
 _RELOAD_DELAY_MS = 350
@@ -183,7 +190,16 @@ class DesignerPanel(QWidget):
         self.tab_order_button = QPushButton("Tab order...", self)
         self.tab_order_button.setToolTip("Choose the order the Tab key visits the controls in")
         self.tab_order_button.clicked.connect(self.edit_tab_order)
-        toolbox_layout.addWidget(self.tab_order_button)
+        self.stack_button = QPushButton("Front / back", self)
+        self.stack_button.setToolTip("Choose which of the controls that overlap is drawn in front")
+        self.stack_menu = self._make_stack_menu(self.stack_button)
+        self.stack_button.setMenu(self.stack_menu)
+        more_buttons = QHBoxLayout()
+        more_buttons.setContentsMargins(0, 0, 0, 0)
+        more_buttons.setSpacing(0)
+        more_buttons.addWidget(self.tab_order_button)
+        more_buttons.addWidget(self.stack_button)
+        toolbox_layout.addLayout(more_buttons)
 
         side = QSplitter(Qt.Orientation.Vertical, self)
         side.addWidget(toolbox_box)
@@ -339,6 +355,7 @@ class DesignerPanel(QWidget):
         self.menus_button.setEnabled(self._layout is not None)
         self.align_button.setEnabled(self._alignable() >= 1)
         self.tab_order_button.setEnabled(self._layout is not None and len(self._layout.tab_order()) >= 2)
+        self.stack_button.setEnabled(self._stackable() >= 1)
         if self._layout is None:
             self.properties_heading.setText("")
             self.properties.show_rows([])
@@ -500,6 +517,38 @@ class DesignerPanel(QWidget):
     def set_tab_order(self, names: list[str]) -> bool:
         """Make the Tab key visit the controls in this order, as one undo step."""
         return self._apply(lambda layout: apply_edits(layout.source, layout.set_tab_order(names)))
+
+    # -- front and back -----------------------------------------------------------
+
+    def _stackable(self) -> int:
+        """How many of the selected things are controls on the window (not components)."""
+        if self._layout is None:
+            return 0
+        selected = set(self.canvas.selection())
+        return sum(1 for item in self._layout.controls if item.name in selected and not item.is_component)
+
+    def _make_stack_menu(self, parent: QWidget) -> QMenu:
+        menu = QMenu("Front / back", parent)
+        actions = []
+        for how, label, single in STACK_MENU:
+            action = menu.addAction(label)
+            action.triggered.connect(lambda _checked=False, how=how: self.restack_selected(how))
+            actions.append((action, single))
+
+        def enable() -> None:
+            count = self._stackable()
+            for action, single in actions:
+                action.setEnabled(count == 1 if single else count >= 1)
+
+        menu.aboutToShow.connect(enable)
+        enable()
+        return menu
+
+    def restack_selected(self, how: str) -> bool:
+        """Bring the selected controls forward or send them back (see
+        `WindowLayout.restack`), as one undo step."""
+        names = self.canvas.selection()
+        return self._apply(lambda layout: apply_edits(layout.source, layout.restack(names, how)), select=names)
 
     # -- aligning -----------------------------------------------------------------
 
@@ -745,6 +794,9 @@ class DesignerPanel(QWidget):
         align = self._make_align_menu(menu)
         align.setEnabled(self._alignable() >= 1)
         menu.addMenu(align)
+        stack = self._make_stack_menu(menu)
+        stack.setEnabled(self._stackable() >= 1)
+        menu.addMenu(stack)
         chosen = menu.exec(position)
         if chosen is cut:
             self.cut_selected()

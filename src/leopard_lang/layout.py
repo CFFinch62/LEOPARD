@@ -64,6 +64,9 @@ TAB_STOP_KINDS = frozenset(
     {"textbox", "textedit", "button", "bmpbutton", "listbox", "combobox", "radiobutton", "checkbox"}
 )
 
+# What `WindowLayout.restack` can do.
+STACKINGS = ("front", "forward", "backward", "back")
+
 # What `WindowLayout.align` can do, and the fewest controls each needs.
 ALIGNMENTS = {
     "left": 2, "right": 2, "top": 2, "bottom": 2, "centres": 2, "middles": 2,
@@ -595,29 +598,93 @@ class WindowLayout:
         edits: list[Edit] = []
         for line, name in zip(slots, names):
             item = self.control(name)
-            if item.line == line:
-                continue
-            if item.locked and line < item.line:
-                raise LayoutError(
-                    f"'{name}' is placed by a calculation in the program, so it cannot come earlier in the order"
-                )
-            text = self._lines[item.line - 1]
-            edits.append(Edit((line, 0), (line, len(self._lines[line - 1])), text))
-        if not edits:
+            if item.line != line:
+                edits.append(Edit((line, 0), (line, len(self._lines[line - 1])), self._lines[item.line - 1]))
+        if edits:
+            self._check_moved(apply_edits(self.source, edits), names)
+        return edits
+
+    # -- front and back -----------------------------------------------------------
+    #
+    # Where controls overlap, the one declared later is drawn on top (and gets the
+    # mouse). So a control is brought forward by moving its declaration line down the
+    # file, and sent back by moving it up. Only that line moves: every other line
+    # keeps its order, so the other controls' tab order does not change.
+
+    def restack(self, names: list[str], how: str) -> list[Edit]:
+        """Change which controls are drawn in front. `how` is one of `STACKINGS`:
+
+        - `front` / `back`: in front of, or behind, every other control. Several
+          controls keep their order among themselves.
+        - `forward` / `backward`: one control only, past the nearest control that
+          overlaps it in that direction.
+
+        Refused if a line would move below a line that uses the control, or if a
+        control placed by a calculation would move up or end up somewhere else.
+        """
+        if how not in STACKINGS:
+            raise LayoutError(f"'{how}' is not a way to order controls")
+        visual = [item for item in self.controls if not item.is_component]
+        wanted = set(names)
+        moving = [item for item in visual if item.name in wanted]
+        if not moving:
+            raise LayoutError("select a control on the window first")
+        lines = {item.line for item in moving}
+        if how in ("front", "back"):
+            if how == "front":
+                first, last = min(lines), visual[-1].line
+            else:
+                first, last = visual[0].line, max(lines)
+        else:
+            if len(moving) != 1:
+                raise LayoutError("select one control to move it a step forward or backward")
+            item = moving[0]
+            if item.shown is None:
+                raise LayoutError(f"'{item.name}' has no place that is known until the program runs")
+            index = visual.index(item)
+            others = visual[index + 1 :] if how == "forward" else visual[:index][::-1]
+            neighbour = next((other for other in others if _overlap(item.shown, other.shown)), None)
+            if neighbour is None:
+                where = "in front of" if how == "forward" else "behind"
+                raise LayoutError(f"nothing that overlaps '{item.name}' is {where} it")
+            first, last = sorted((item.line, neighbour.line))
+        block = list(range(first, last + 1))
+        staying = [line for line in block if line not in lines]
+        moved = [line for line in block if line in lines]
+        order = staying + moved if how in ("front", "forward") else moved + staying
+        if order == block:
             return []
-        after = read_layout(apply_edits(self.source, edits))
+        text = "\n".join(self._lines[line - 1] for line in order)
+        edits = [Edit((first, 0), (last, len(self._lines[last - 1])), text)]
+        self._check_moved(
+            apply_edits(self.source, edits),
+            [item.name for item in moving],
+            # A line of the new text, as the line it is in this one (which the user sees).
+            lambda line: order[line - first] if first <= line <= last else line,
+        )
+        return edits
+
+    def _check_moved(self, new_source: str, names: list[str], line_now: Any = None) -> None:
+        """Refuse a text in which the declarations of `names` have moved to where the
+        program would no longer run as it did. `line_now(n)` gives the present line
+        number of the new text's line `n`, for the message; by default they agree."""
+        after = read_layout(new_source)
         for name in names:
             new, old = after.control(name), self.control(name)
+            if old.locked and new.line < old.line:
+                raise LayoutError(
+                    f"'{name}' is placed by a calculation in the program, so its line cannot move up"
+                )
             if new.shown != old.shown:
                 raise LayoutError(f"'{name}' would end up somewhere else, because its place is calculated")
             if new.line > old.line:
                 used = after._first_use_before(name, new.line)
                 if used is not None:
+                    used = line_now(used) if line_now else used
                     raise LayoutError(
-                        f"'{name}' cannot go that late in the order: line {used} uses it, "
+                        f"'{name}' cannot be moved that far: line {used} uses it, "
                         "and a control must be declared before the line that uses it"
                     )
-        return edits
 
     def _first_use_before(self, name: str, line: int) -> Optional[int]:
         """The first line above `line` that would run before it and mentions `name`
@@ -1035,6 +1102,13 @@ def _is_plain_value(value: Any) -> bool:
 def _round(value: float) -> int:
     """The nearest whole number, halves going up (so results do not depend on evenness)."""
     return int(value // 1 + (1 if value % 1 >= 0.5 else 0))
+
+
+def _overlap(a: Optional[tuple], b: Optional[tuple]) -> bool:
+    """Whether two (x, y, w, h) rectangles share any area."""
+    if a is None or b is None:
+        return False
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
 def _whole(value: float, what: str) -> int:

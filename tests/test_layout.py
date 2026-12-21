@@ -9,6 +9,7 @@ from leopard_lang import ast_nodes as ast
 from leopard_lang.errors import LeopardSyntaxError
 from leopard_lang.layout import (
     ALIGNMENTS,
+    STACKINGS,
     TAB_STOP_KINDS,
     COMPONENT_KINDS,
     CONTROL_KINDS,
@@ -1088,3 +1089,140 @@ def test_the_running_window_tabs_in_the_order_that_was_set():
     wanted = ["choices", "nameBox", "member", "okButton"]
     changed = apply_edits(TABBED, read_layout(TABBED).set_tab_order(wanted))
     assert tab_chain(changed) == wanted
+
+
+# ---------------------------------------------------------------------------
+# Front and back
+# ---------------------------------------------------------------------------
+
+STACKED = '''window "Form", 400, 300:
+    # the name
+    textbox as nameBox at 20, 30, 120, 24
+    button "OK" as okButton at 30, 40, 80, 25   # overlaps nameBox
+    timer as clock
+    nameBox.text = "?"
+
+    label "Far" as farLabel at 300, 200, 50, 20
+    groupbox "Who" as whoBox at 5, 5, 200, 100
+    checkbox "Member" as member at 60, 50, 100, 24
+
+    on click okButton:
+        print nameBox.text
+'''
+
+
+# The same without the line that uses nameBox, which pins nameBox above it.
+STACKED_FREE = STACKED.replace('    nameBox.text = "?"\n', "")
+
+
+def restacked(names, how, source=STACKED):
+    layout = read_layout(source)
+    after = read_layout(apply_edits(source, layout.restack(list(names), how)))
+    return [item.name for item in after.controls]
+
+
+def test_declaration_order_is_back_to_front():
+    assert [c.name for c in read_layout(STACKED).controls] == [
+        "nameBox", "okButton", "clock", "farLabel", "whoBox", "member",
+    ]
+
+
+def test_send_to_back_moves_only_that_line_to_before_the_first_control():
+    layout = read_layout(STACKED)
+    after = apply_edits(STACKED, layout.restack(["whoBox"], "back"))
+    group = '    groupbox "Who" as whoBox at 5, 5, 200, 100\n'
+    assert after == STACKED.replace(group, "").replace("    textbox as nameBox", group + "    textbox as nameBox")
+    again = read_layout(after)
+    assert again.tab_order() == layout.tab_order()  # a groupbox is no tab stop: tab order is untouched
+    assert again.control("okButton").handlers == {"click": 12}
+    assert again.control("nameBox").properties["text"].value == "?"
+
+
+def test_bring_to_front_moves_the_line_to_after_the_last_control():
+    assert restacked(["nameBox"], "front", STACKED_FREE) == [
+        "okButton", "clock", "farLabel", "whoBox", "member", "nameBox",
+    ]
+
+
+def test_several_keep_their_order_among_themselves():
+    assert restacked(["farLabel", "nameBox"], "front", STACKED_FREE) == [
+        "okButton", "clock", "whoBox", "member", "nameBox", "farLabel",
+    ]
+    assert restacked(["member", "farLabel"], "back") == [
+        "farLabel", "member", "nameBox", "okButton", "clock", "whoBox",
+    ]
+
+
+def test_forward_and_backward_step_past_the_nearest_control_that_overlaps():
+    # farLabel is next in the file after okButton but nowhere near it; whoBox overlaps it.
+    assert restacked(["okButton"], "forward") == ["nameBox", "clock", "farLabel", "whoBox", "okButton", "member"]
+    assert restacked(["member"], "backward") == ["nameBox", "okButton", "clock", "farLabel", "member", "whoBox"]
+    assert restacked(["okButton"], "backward") == ["okButton", "nameBox", "clock", "farLabel", "whoBox", "member"]
+
+
+def test_restacking_what_is_already_there_changes_nothing():
+    layout = read_layout(STACKED)
+    assert layout.restack(["member"], "front") == []
+    assert layout.restack(["nameBox"], "back") == []
+
+
+def test_the_other_controls_keep_their_tab_order():
+    layout = read_layout(STACKED)
+    after = read_layout(apply_edits(STACKED, layout.restack(["okButton"], "front")))
+    assert layout.tab_order() == ["nameBox", "okButton", "member"]
+    assert after.tab_order() == ["nameBox", "member", "okButton"]  # only the one moved changed place
+
+
+@pytest.mark.parametrize(
+    "names, how, message",
+    [
+        (["clock"], "front", "select a control on the window"),
+        ([], "back", "select a control on the window"),
+        (["nameBox", "okButton"], "forward", "select one control"),
+        (["farLabel"], "forward", "nothing that overlaps 'farLabel' is in front of it"),
+        (["nameBox"], "backward", "nothing that overlaps 'nameBox' is behind it"),
+        (["nameBox"], "sideways", "not a way"),
+        # nameBox.text = "?" on line 6 needs nameBox declared above it.
+        (["nameBox"], "front", "line 6 uses it"),
+    ],
+)
+def test_restack_refusals(names, how, message):
+    with pytest.raises(LayoutError, match=message):
+        read_layout(STACKED).restack(names, how)
+
+
+def test_a_control_placed_by_a_calculation_can_come_forward_but_not_go_back():
+    source = '''window "Form", 400, 300:
+    button "A" as a at 10, 10, 80, 25
+    gap = 20
+    button "B" as b at gap, 15, 80, 25
+    button "C" as c at 30, 20, 80, 25
+'''
+    layout = read_layout(source)
+    with pytest.raises(LayoutError, match="'b' is placed by a calculation"):
+        layout.restack(["b"], "back")
+    after = read_layout(apply_edits(source, layout.restack(["b"], "front")))
+    assert [item.name for item in after.controls] == ["a", "c", "b"]
+    assert after.control("b").shown == (20, 15, 80, 25)
+
+
+def test_the_running_window_stacks_as_was_set():
+    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtCore import QPoint
+
+    from leopard_lang.gui.app_host import run_window
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def on_top_at(source, x, y):
+        window = run_window(parse(tokenize(source)), existing_app=app)
+        try:
+            return type(window.childAt(QPoint(x, y))).__name__
+        finally:
+            window.close()
+            window.deleteLater()
+
+    source = STACKED_FREE
+    assert on_top_at(source, 100, 45) == "QGroupBox"  # the groupbox, declared later, covers the button
+    behind = apply_edits(source, read_layout(source).restack(["whoBox"], "back"))
+    assert on_top_at(behind, 100, 45) == "QPushButton"

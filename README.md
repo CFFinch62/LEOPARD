@@ -95,7 +95,8 @@ code stay as they were. (One exception: the menu editor rewrites `menu` blocks
 whole, so a comment inside one is lost.) Controls can be copied, cut and
 pasted, within a window or from one program to another, and an **Align**
 menu lines them up, sizes them alike and spaces them evenly. A tab-order
-editor sets the order the Tab key visits them in. See
+editor sets the order the Tab key visits them in, and **Front / back** sets
+which of two overlapping controls is on top. See
 [The Designer](user-docs/IDE_GUIDE.md#the-designer) in the IDE guide.
 
 ## Programs in more than one file: modules
@@ -271,7 +272,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-924 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+944 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 
