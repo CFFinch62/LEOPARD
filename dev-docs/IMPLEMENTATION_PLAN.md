@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (900 passed, 2 skipped). Version 0.7.2 adds alignment commands to the designer and 0.7.1 added copy, cut and paste of controls (neither tried by hand): `packaging/leopard-lang_0.7.2-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0 and v0.7.1 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is the 0.7.1 build, with copy and paste but without the Align menu (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (900 passed, 2 skipped). Version 0.7.2 adds alignment commands to the designer and 0.7.1 added copy, cut and paste of controls (neither tried by hand): `packaging/leopard-lang_0.7.2-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0, v0.7.1 and v0.7.2 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is the 0.7.1 build, with copy and paste but without the Align menu (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -946,8 +946,8 @@ result (button click gave "Hello, Chuck!").
       design was used last. A copy carries kind, caption, place, size and plainly-set
       properties; not event handlers, and not a property the program works out. Verified
       headlessly only, not with a real mouse and keyboard.
-- [x] Alignment commands (added 2026-12-21, version 0.7.2; in the 0.7.2 `.deb`, not in the
-      v0.7.1 release or the packaged IDE). `WindowLayout.align(names, how)` with the thirteen
+- [x] Alignment commands (added 2026-12-21, version 0.7.2; in the 0.7.2 `.deb` and the
+      v0.7.2 release, not in the packaged IDE). `WindowLayout.align(names, how)` with the thirteen
       `ALIGNMENTS`; an **Align** button under the toolbox and an Align submenu on the
       right-click menu. Edges go to the outermost edge and sizes to the largest, so no
       "primary" control is needed. Verified headlessly only.
