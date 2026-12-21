@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code `.vsix` and the PyInstaller-packaged IDE have not been rebuilt. Nothing from these phases is committed to git. |
+| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE has not been rebuilt. Nothing from these phases is committed to git. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | Owner to try the designer by hand in `leopard-ide` (Designer button or `F7`), on `examples/greeter.lep` and on a new empty program, and report what does not feel right. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -847,8 +847,9 @@ program. GRAMMAR.md §18 is the spec.
 - [x] Example: `examples/modules_demo.lep` with `examples/modules_shapes.lep`
 - [x] Docs: GRAMMAR.md status #18, §2, §14, §16, new §18; LANGUAGE_SPEC.md §2, §15, §16, §17, new
       §18; LANGUAGE_GUIDE.md new section; `examples/README.md`
-- [x] VS Code extension source: `use` in its grammar and a snippet (`editors/vscode`). The `.vsix`
-      has not been rebuilt and its version (0.2.0) is unchanged
+- [x] VS Code extension source: `use` in its grammar and a snippet (`editors/vscode`). Rebuilt as
+      `leopard-language-0.3.0.vsix`, which also marks a run-time error inside a used file
+      (`In shapes.lep, line N: ...`) in that file
 - [ ] `[manual]` Run and Build a two-file program from the IDE, saved and unsaved
 - [x] Version bump to 0.7.0 (with Phases 19 to 22); rebuilt `.deb` (`packaging/leopard-lang_0.7.0-1_all.deb`)
 
@@ -944,7 +945,7 @@ result (button click gave "Hello, Chuck!").
       menus are changed.
 - [ ] A control cannot be placed *inside* a groupbox as its child: Leopard has no containers, a
       groupbox is a frame drawn behind its neighbours.
-- [ ] The PyInstaller-packaged IDE (`LeopardIDE.spec`) and the VS Code `.vsix` are not rebuilt.
+- [ ] The PyInstaller-packaged IDE (`LeopardIDE.spec`) is not rebuilt.
       The `.deb` is (0.7.0-1), and the About box says 0.7.0.
 
 ---

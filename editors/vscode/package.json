@@ -2,7 +2,7 @@
   "name": "leopard-language",
   "displayName": "Leopard Language",
   "description": "Syntax highlighting, snippets, and one-key running for the Leopard programming language (.lep files).",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "fragillidae",
   "license": "MIT",
   "icon": "images/icon.png",

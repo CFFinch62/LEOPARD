@@ -25,11 +25,11 @@ it with an absolute path.
 
 ## What it does
 
-**Syntax highlighting** for all 147 reserved words, split by the role
+**Syntax highlighting** for all 163 reserved words, split by the role
 `GRAMMAR.md` gives each one, so a program reads by structure rather than as a
 wall of one colour: control flow, control declarations (`button`, `listbox`,
 `graphics`…), events (`on click`, `on change`), the turtle-graphics commands,
-and the 76 builtin actions each get their own scope. Control names bound with
+and the 84 builtin actions each get their own scope. Control names bound with
 `as` are highlighted as definitions, `.property` access is distinguished from
 dotted turtle calls, and `&` is scoped as string concatenation rather than
 bitwise-and.
@@ -39,7 +39,7 @@ pairs, indentation after a line ending in `:`, automatic dedent on `else`,
 `elseif`, `case`, `default` and `until`, and offside-rule code folding.
 
 **Snippets** for window and control declarations, every event handler, the loop
-and `switch` forms, menus, and a turtle pen-and-draw starter.
+and `switch` forms, menus, `use` lines, and a turtle pen-and-draw starter.
 
 **Commands** — each also available from the Command Palette:
 
@@ -52,7 +52,8 @@ and `switch` forms, menus, and a turtle pen-and-draw starter.
 **Problems panel** — errors become squiggles in the editor. **Check for
 Errors** parses without executing, so a script that opens dialogs, writes files
 or plays sound stays inert while you are only asking whether it parses. A
-file's errors are cleared as soon as you edit it.
+file's errors are cleared as soon as you edit it. In a program made of several
+files (`use "shapes.lep"`), an error in a used file is marked in that file.
 
 ## Settings
 
@@ -83,7 +84,7 @@ behave — and use **Check for Errors** when you want the Problems panel.
 ```sh
 cd editors/vscode
 npx @vscode/vsce package
-code --install-extension leopard-language-0.2.0.vsix
+code --install-extension leopard-language-0.3.0.vsix
 ```
 
 ## Without the extension

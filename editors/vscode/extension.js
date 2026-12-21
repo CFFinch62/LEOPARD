@@ -18,6 +18,10 @@ const CHECK_RE = /^(.*?):(\d+):\s+(.*)$/;
  *  from a run are therefore pinned to the file that was run. */
 const RUN_RE = /^Line (\d+):\s+(.*)$/;
 
+/** An error inside a file brought in with `use` names that file, relative to
+ *  the program that was run: `In lib/shapes.lep, line <n>: <message>`. */
+const MODULE_RE = /^In (.+), line (\d+):\s+(.*)$/;
+
 let diagnostics = null;
 let output = null;
 
@@ -137,10 +141,12 @@ function reportMissingSubcommand(stderr, subcommand) {
 
 /** Turn error lines from stderr into editor squiggles.
  *
- *  Two formats reach here: `leopard check` emits `<path>:<line>: <message>`,
+ *  Three formats reach here: `leopard check` emits `<path>:<line>: <message>`,
  *  while a failing `leopard run` emits LeopardError's own `Line <n>: <message>`
  *  with no path at all. The second is pinned to `doc`, which is correct
- *  because that is the file we asked Leopard to run. */
+ *  because that is the file we asked Leopard to run. The third is a run-time
+ *  error inside a used file, `In <file>, line <n>: <message>`, which is pinned
+ *  to that file, found relative to `doc`. */
 function publishDiagnostics(doc, stderr) {
   const byFile = new Map();
 
@@ -165,6 +171,15 @@ function publishDiagnostics(doc, stderr) {
     const run = RUN_RE.exec(line);
     if (run) {
       add(doc.uri, run[1], run[2]);
+      continue;
+    }
+
+    const mod = MODULE_RE.exec(line);
+    if (mod) {
+      const uri = vscode.Uri.file(
+        path.resolve(path.dirname(doc.fileName), mod[1])
+      );
+      add(uri, mod[2], mod[3]);
       continue;
     }
 
