@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (924 passed, 2 skipped). Added after 0.7.2 and in the source only (not tried by hand): a tab-order editor in the designer, and the console moving below the editor whenever the designer is shown (owner's request, 2026-12-21). Version 0.7.2 adds alignment commands to the designer and 0.7.1 added copy, cut and paste of controls (neither tried by hand): `packaging/leopard-lang_0.7.2-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0, v0.7.1 and v0.7.2 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is rebuilt at 0.7.2, with copy and paste and the Align menu (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (924 passed, 2 skipped). Version 0.7.3 adds a tab-order editor to the designer and keeps the console below the editor whenever the designer is shown (owner's request, 2026-12-21); 0.7.2 added alignment commands and 0.7.1 copy, cut and paste of controls (none tried by hand): `packaging/leopard-lang_0.7.3-1_all.deb` is built (not installed). The owner installed the 0.7.0 `.deb` and tried the designer by hand on 2026-12-21 ("it seems to work fine"). GitHub releases: v0.7.0, v0.7.1 and v0.7.2 (latest), each with its `.deb`. The VS Code extension is rebuilt as 0.3.0 and installed in the owner's VS Code (not tried). The PyInstaller-packaged IDE in `dist/LeopardIDE/` is the 0.7.2 build, without the tab-order editor (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -951,8 +951,8 @@ result (button click gave "Hello, Chuck!").
       `ALIGNMENTS`; an **Align** button under the toolbox and an Align submenu on the
       right-click menu. Edges go to the outermost edge and sizes to the largest, so no
       "primary" control is needed. Verified headlessly only.
-- [x] Tab-order editor (added 2026-12-21, after 0.7.2; in the source only, not in the 0.7.2
-      `.deb`, release or packaged IDE). Leopard has no tab-order setting: Tab follows
+- [x] Tab-order editor (added 2026-12-21, version 0.7.3; in the 0.7.3 `.deb`, not in the
+      v0.7.2 release or the packaged IDE). Leopard has no tab-order setting: Tab follows
       declaration order, so `WindowLayout.set_tab_order` exchanges the declaration lines of the
       tab-stop controls (`TAB_STOP_KINDS`) among their own places and leaves every other line
       alone. Refused when a control would land below a line that uses it, or a calculated
