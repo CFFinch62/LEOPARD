@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE has not been rebuilt. Nothing from these phases is committed to git. |
+| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built (not installed or tried). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE is rebuilt in `dist/LeopardIDE/` (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | Owner to try the designer by hand in `leopard-ide` (Designer button or `F7`), on `examples/greeter.lep` and on a new empty program, and report what does not feel right. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -945,7 +945,7 @@ result (button click gave "Hello, Chuck!").
       menus are changed.
 - [ ] A control cannot be placed *inside* a groupbox as its child: Leopard has no containers, a
       groupbox is a frame drawn behind its neighbours.
-- [ ] The PyInstaller-packaged IDE (`LeopardIDE.spec`) is not rebuilt.
+- [x] The PyInstaller-packaged IDE is rebuilt with `build_ide.py` (`dist/LeopardIDE/`, not in git). It starts headless; not tried by hand.
       The `.deb` is (0.7.0-1), and the About box says 0.7.0.
 
 ---
