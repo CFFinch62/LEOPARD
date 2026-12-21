@@ -271,7 +271,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-920 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+924 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 

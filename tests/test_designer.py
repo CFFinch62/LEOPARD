@@ -991,3 +991,75 @@ def test_the_tab_order_button_needs_two_stops(designer):
     assert not panel.tab_order_button.isEnabled()
     panel, _ = designer()  # the Greeter: a textbox and a button
     assert panel.tab_order_button.isEnabled()
+
+
+# ---------------------------------------------------------------------------
+# The console keeps out of the designer's way
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ide(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # the IDE keeps its settings under the home folder
+    from leopard_ide.app.main_window import MainWindow
+
+    window = MainWindow()
+    window.resize(1100, 650)
+    window.show()
+    qapp.processEvents()
+    yield window
+    window.hide()
+    window.deleteLater()
+
+
+def console_is_below(window) -> bool:
+    """Whether the console sits under the editor (rather than beside it)."""
+    return window.terminal.parentWidget().orientation() == Qt.Orientation.Vertical
+
+
+def test_showing_the_designer_moves_a_console_on_the_right_to_the_bottom_and_back(ide, qapp):
+    ide.console_right_action.trigger()
+    assert not console_is_below(ide)
+
+    ide.toggle_designer_action.setChecked(True)
+    qapp.processEvents()
+    assert console_is_below(ide) and ide.terminal.isVisible() and ide.designer.isVisible()
+    assert ide.console_below_action.isChecked() and not ide.console_right_action.isEnabled()
+
+    ide.toggle_designer_action.setChecked(False)
+    qapp.processEvents()
+    assert not console_is_below(ide)  # back where the user had put it
+    assert ide.console_right_action.isChecked() and ide.console_right_action.isEnabled()
+    assert ide.terminal.isVisible() and not ide.designer.isVisible()
+
+
+def test_a_console_shown_while_the_designer_is_shown_appears_at_the_bottom(ide, qapp):
+    ide.console_right_action.trigger()
+    ide.toggle_terminal_action.setChecked(False)
+    ide.toggle_designer_action.setChecked(True)
+    qapp.processEvents()
+    assert not ide.terminal.isVisible()
+
+    ide.toggle_terminal_action.setChecked(True)
+    qapp.processEvents()
+    assert ide.terminal.isVisible() and console_is_below(ide)
+
+
+def test_the_console_cannot_be_put_on_the_right_while_the_designer_is_shown(ide, qapp):
+    ide.toggle_designer_action.setChecked(True)
+    qapp.processEvents()
+    ide.console_right_action.trigger()  # disabled: does nothing
+    assert console_is_below(ide) and ide.console_below_action.isChecked()
+    ide._set_console_position("right")  # even asked for directly, it waits for the designer to go
+    assert console_is_below(ide)
+    ide.toggle_designer_action.setChecked(False)
+    qapp.processEvents()
+    assert not console_is_below(ide)
+
+
+def test_a_console_already_below_stays_put_when_the_designer_comes_and_goes(ide, qapp):
+    splitter = ide.content_splitter
+    ide.toggle_designer_action.setChecked(True)
+    ide.toggle_designer_action.setChecked(False)
+    qapp.processEvents()
+    assert ide.content_splitter is splitter and console_is_below(ide)  # nothing was rebuilt

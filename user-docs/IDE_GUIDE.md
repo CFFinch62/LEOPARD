@@ -89,6 +89,11 @@ whatever you do in the designer is written into the code as you do it, and
 whatever you type in the code appears in the designer a moment later.
 There is no separate design file. Save, Run and Build work exactly as before.
 
+While the designer is shown, the console sits below the editor, so that code
+and design have the full width. If you keep the console on the right, it
+moves down when the designer opens and goes back when you close it, and
+**View → Console on Right** is unavailable in between.
+
 **Starting a window.** In a new, empty program the designer shows an
 **Add a window** button, which writes a small window for you to change. A
 program that is a plain script with code in it has no window to design.

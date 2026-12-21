@@ -42,7 +42,11 @@ class MainWindow(QMainWindow):
         self.docs_dir = docs_dir or (
             Path(__file__).resolve().parent.parent.parent.parent / "user-docs"
         )
+        # Where the user asked for the console. While the designer is shown the console
+        # is below the editor regardless (see _shown_console_position).
         self._console_position = "bottom"
+        self._designer_shown = False
+        self._built_console_position: Optional[str] = None
         self._setup_ui()
         self._setup_menus()
         self._setup_toolbar()
@@ -103,8 +107,9 @@ class MainWindow(QMainWindow):
         console is on the right, or to the right of the editor (above the
         console) when the console is below the editor."""
         old_content_splitter = self.content_splitter
+        self._built_console_position = self._shown_console_position()
 
-        if self._console_position == "right":
+        if self._built_console_position == "right":
             new_content = QSplitter(Qt.Orientation.Horizontal)
             new_content.setChildrenCollapsible(False)
             new_content.addWidget(self.tabs)
@@ -432,6 +437,8 @@ class MainWindow(QMainWindow):
         )
 
     def _set_designer_visible(self, visible: bool) -> None:
+        self._designer_shown = visible
+        self._sync_console_position()
         self.designer.setVisible(visible)
         if visible:
             self._attach_designer()
@@ -568,11 +575,27 @@ class MainWindow(QMainWindow):
     def _apply_theme_to_widget(self, widget) -> None:
         self.theme_manager.apply_to_widget(widget)
 
+    def _shown_console_position(self) -> str:
+        """Where the console is to be: below the editor whenever the designer is
+        shown (code, design and console side by side leave none of them room),
+        otherwise where the user asked for it."""
+        return "bottom" if self._designer_shown else self._console_position
+
     def _set_console_position(self, position: str) -> None:
-        if position == self._console_position:
-            return
         self._console_position = position
-        self._rebuild_content_layout()
+        self._sync_console_position()
+
+    def _sync_console_position(self) -> None:
+        """Put the console where it is to be, and make the View menu say so: with
+        the designer shown, "Console on Right" is unavailable."""
+        shown = self._shown_console_position()
+        if shown != self._built_console_position:
+            self._rebuild_content_layout()
+        self.console_right_action.setEnabled(not self._designer_shown)
+        self.console_right_action.setText(
+            "Console on Right (not while the Designer is shown)" if self._designer_shown else "Console on Right"
+        )
+        (self.console_right_action if shown == "right" else self.console_below_action).setChecked(True)
 
     def _run_code(self) -> None:
         editor = self._current_editor()
