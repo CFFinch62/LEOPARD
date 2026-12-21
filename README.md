@@ -13,9 +13,11 @@ fixed-vocabulary state machine.
 
 **New in 0.7.0:** a [visual designer](#draw-your-window-the-designer) in the
 IDE, and [modules](#programs-in-more-than-one-file-modules), so a program can
-be split across files. The
-[v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0) has
-the release notes and the downloads.
+be split across files. 0.7.1 adds copy and paste of controls in the designer.
+The [v0.7.1 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.1)
+has the release notes and the `.deb`; the
+[v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0)
+describes the designer and modules.
 
 ```
 window "Hello", 300, 100:
@@ -132,11 +134,11 @@ program still has one window. See
 ## Installing
 
 On Debian, Ubuntu or Linux Mint, the quickest way is the `.deb` from the
-[v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0),
+[v0.7.1 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.1),
 which installs the `leopard` command and the IDE:
 
 ```bash
-sudo dpkg -i leopard-lang_0.7.0-1_all.deb
+sudo dpkg -i leopard-lang_0.7.1-1_all.deb
 sudo apt-get install -f
 ```
 
