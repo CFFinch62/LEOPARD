@@ -457,17 +457,31 @@ class MainWindow(QMainWindow):
         if editor is not None:
             editor.redo()
 
+    def _designing(self) -> bool:
+        """Whether the design, not the code, was the last thing the user worked in:
+        Edit > Cut, Copy and Paste then mean its controls."""
+        return self.designer.isVisible() and self.focusWidget() is self.designer.canvas
+
     def _cut(self) -> None:
+        if self._designing():
+            self.designer.cut_selected()
+            return
         editor = self._current_editor()
         if editor is not None:
             editor.cut()
 
     def _copy(self) -> None:
+        if self._designing():
+            self.designer.copy_selected()
+            return
         editor = self._current_editor()
         if editor is not None:
             editor.copy()
 
     def _paste(self) -> None:
+        if self._designing():
+            self.designer.paste()
+            return
         editor = self._current_editor()
         if editor is not None:
             editor.paste()

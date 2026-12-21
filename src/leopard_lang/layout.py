@@ -511,6 +511,93 @@ class WindowLayout:
         after = self._last_declaration_line() or self.line
         return [Edit((after + 1, 0), (after + 1, 0), f"{self.indent}{text}\n")]
 
+    def copy_controls(self, names: list[str]) -> tuple[list[dict], list[str]]:
+        """What it takes to make the named controls again, here or in another program:
+        a list of plain dicts (so it can travel as JSON), in declaration order, and
+        notes on what could not come along.
+
+        A copy carries the kind, caption, place, size and plainly-set properties. It
+        does not carry event handlers, nor a property the program works out; and a
+        control whose place cannot be known without running the program is left out.
+        """
+        wanted = set(names)
+        copies: list[dict] = []
+        notes: list[str] = []
+        for item in self.controls:
+            if item.name not in wanted:
+                continue
+            copy: dict[str, Any] = {"kind": item.kind, "name": item.name}
+            if not item.is_component:
+                if item.shown is None:
+                    notes.append(
+                        f"'{item.name}' was not copied: its place is worked out when the program runs"
+                    )
+                    continue
+                copy["x"], copy["y"], copy["w"], copy["h"] = item.shown
+                if item.caption is not None and item.kind in CAPTION_KINDS:
+                    copy["caption"] = item.caption
+            properties = {}
+            for prop in item.properties.values():
+                if prop.literal:
+                    properties[prop.name] = prop.value
+                else:
+                    notes.append(
+                        f"'{item.name}' was copied without its '{prop.name}', which the program works out"
+                    )
+            if properties:
+                copy["properties"] = properties
+            copies.append(copy)
+        return copies, notes
+
+    def paste_controls(self, copies: list[dict]) -> tuple[list[Edit], list[str]]:
+        """New controls made from `copy_controls` output; returns the edits and the new
+        names. Each gets a fresh name. They keep their arrangement, moved together
+        just far enough that none lands exactly on a control already there, and
+        brought back to the top left if they would start outside the window.
+        """
+        if not isinstance(copies, list):
+            raise LayoutError("what is on the clipboard is not Leopard controls")
+        if not copies:
+            raise LayoutError("there is nothing to paste")
+        checked = [_checked_copy(copy) for copy in copies]
+        placed = [copy for copy in checked if "x" in copy]
+        dx = dy = 0
+        if placed:
+            left = min(copy["x"] for copy in placed)
+            top = min(copy["y"] for copy in placed)
+            if left >= self.width or top >= self.height or left < 0 or top < 0:
+                dx, dy = 10 - left, 10 - top
+            taken = {(item.shown[0], item.shown[1]) for item in self.controls if item.shown is not None}
+            while any((copy["x"] + dx, copy["y"] + dy) in taken for copy in placed):
+                dx += 10
+                dy += 10
+        taken_names = self.names()
+        declarations: list[str] = []
+        settings: list[str] = []
+        new_names: list[str] = []
+        for copy in checked:
+            kind = copy["kind"]
+            number = 1
+            while f"{kind}{number}" in taken_names:
+                number += 1
+            name = f"{kind}{number}"
+            taken_names.add(name)
+            new_names.append(name)
+            if kind in COMPONENT_KINDS:
+                declarations.append(f"{kind} as {name}")
+            else:
+                shown = f" {quote(copy['caption'])}" if "caption" in copy else ""
+                numbers = ", ".join(
+                    _format_number(n) for n in (copy["x"] + dx, copy["y"] + dy, copy["w"], copy["h"])
+                )
+                declarations.append(f"{kind}{shown} as {name} at {numbers}")
+            for prop, value in copy.get("properties", {}).items():
+                settings.append(f"{name}.{prop} = {format_value(value)}")
+        after = self._last_declaration_line() or self.line
+        # As in add_control: apply_edits supplies a missing line end on the last line.
+        text = "".join(f"{self.indent}{line}\n" for line in declarations + settings)
+        return [Edit((after + 1, 0), (after + 1, 0), text)], new_names
+
     def _check_new_name(self, name: str) -> None:
         if not is_usable_name(name):
             raise LayoutError(f"'{name}' cannot be used as a name")
@@ -740,6 +827,48 @@ class WindowLayout:
         # If the text's last line has no line ending, apply_edits supplies it; the
         # handler's lines are numbered the same either way.
         return [Edit((at, 0), (at, 0), text)], at + 2
+
+
+def _checked_copy(copy: Any) -> dict:
+    """A copied control, checked: it may have come off the clipboard from anywhere."""
+    problem = LayoutError("what is on the clipboard is not Leopard controls")
+    if not isinstance(copy, dict):
+        raise problem
+    kind = copy.get("kind")
+    out: dict[str, Any] = {"kind": kind}
+    if kind in COMPONENT_KINDS:
+        pass
+    elif kind in CONTROL_KINDS:
+        for key in ("x", "y", "w", "h"):
+            value = copy.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise problem
+            out[key] = value
+        if out["w"] < 1 or out["h"] < 1:
+            raise problem
+        caption = copy.get("caption")
+        if caption is not None and kind in CAPTION_KINDS:
+            if not isinstance(caption, str):
+                raise problem
+            out["caption"] = caption
+    else:
+        raise problem
+    properties = copy.get("properties", {})
+    if not isinstance(properties, dict):
+        raise problem
+    for prop, value in properties.items():
+        # A property may be a reserved word (`text`), so only its shape is checked.
+        if not (isinstance(prop, str) and prop.isidentifier() and prop.isascii() and _is_plain_value(value)):
+            raise problem
+    if properties:
+        out["properties"] = dict(properties)
+    return out
+
+
+def _is_plain_value(value: Any) -> bool:
+    if isinstance(value, list):
+        return all(not isinstance(item, list) and _is_plain_value(item) for item in value)
+    return isinstance(value, (bool, int, float, str))
 
 
 def _whole(value: float, what: str) -> int:

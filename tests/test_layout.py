@@ -728,3 +728,107 @@ def test_a_menu_entry_may_take_the_name_another_entry_had():
     assert '        item "&New" as mnuExit\n' in result
     assert result.count("on click mnuExit:") == 1 and 'editorBox.text = ""' in result
     assert "close_window" not in result
+
+
+# ---------------------------------------------------------------------------
+# Copy and paste of controls
+# ---------------------------------------------------------------------------
+
+COPYABLE = '''window "Form", 300, 200:
+    gap = 10
+    button "Go" as btnGo at 20, 30, 80, 25
+    listbox as names at gap, 60, 100, 80
+    label "?" as where at mouse_x(), 0, 50, 20
+    timer as clock
+    btnGo.enabled = false
+    btnGo.text = "Go " & str(gap)
+    names.items = ["a", "b"]
+    clock.interval = 500
+
+    on click btnGo:
+        print "went"
+'''
+
+
+def test_copy_carries_kind_caption_place_and_plain_properties():
+    copies, notes = read_layout(COPYABLE).copy_controls(["clock", "btnGo"])
+    assert copies == [  # in declaration order, whatever order they were picked in
+        {"kind": "button", "name": "btnGo", "x": 20, "y": 30, "w": 80, "h": 25, "caption": "Go",
+         "properties": {"enabled": False}},
+        {"kind": "timer", "name": "clock", "properties": {"interval": 500}},
+    ]
+    assert notes == ["'btnGo' was copied without its 'text', which the program works out"]
+
+
+def test_copy_uses_a_worked_out_place_when_it_can_be_known_and_says_when_it_cannot():
+    copies, notes = read_layout(COPYABLE).copy_controls(["names", "where"])
+    assert [(c["name"], c["x"]) for c in copies] == [("names", 10)]
+    assert notes == ["'where' was not copied: its place is worked out when the program runs"]
+
+
+def test_paste_adds_renamed_copies_after_the_declarations_and_leaves_the_rest_alone():
+    layout = read_layout(COPYABLE)
+    copies, _ = layout.copy_controls(["btnGo", "names", "clock"])
+    edits, new_names = layout.paste_controls(copies)
+    assert new_names == ["button1", "listbox1", "timer1"]
+    after = apply_edits(COPYABLE, edits)
+    added = '''    button "Go" as button1 at 30, 40, 80, 25
+    listbox as listbox1 at 20, 70, 100, 80
+    timer as timer1
+    button1.enabled = false
+    listbox1.items = ["a", "b"]
+    timer1.interval = 500
+'''
+    assert after == COPYABLE.replace("    timer as clock\n", "    timer as clock\n" + added)
+    pasted = read_layout(after)
+    assert pasted.control("button1").handlers == {}  # event handlers are not copied
+    assert pasted.control("btnGo").handlers == {"click": 12 + 6}
+
+
+def test_pasting_twice_steps_clear_of_the_first_paste_and_names_go_on():
+    layout = read_layout(COPYABLE)
+    copies, _ = layout.copy_controls(["btnGo"])
+    edits, _ = layout.paste_controls(copies)
+    once = read_layout(apply_edits(COPYABLE, edits))
+    edits, new_names = once.paste_controls(copies)
+    assert new_names == ["button2"]
+    twice = read_layout(apply_edits(once.source, edits))
+    assert twice.control("button2").shown == (40, 50, 80, 25)
+
+
+def test_paste_into_another_window_keeps_the_place_if_free_and_comes_inside_if_outside():
+    copies, _ = read_layout(COPYABLE).copy_controls(["btnGo", "names"])
+    other = read_layout('window "Other", 400, 300:\n    label "x" as button1 at 0, 0, 10, 10')
+    edits, new_names = other.paste_controls(copies)
+    assert new_names == ["button2", "listbox1"]  # `button1` is taken there
+    result = read_layout(apply_edits(other.source, edits))
+    assert result.control("button2").shown == (20, 30, 80, 25)
+    assert result.control("listbox1").shown == (10, 60, 100, 80)
+
+    small = read_layout('window "Small", 5, 200:\n    label "x" as a at 0, 0, 10, 10')
+    edits, _ = small.paste_controls(copies)
+    result = read_layout(apply_edits(small.source, edits))
+    # Moved together so the leftmost starts at 10, 10: the arrangement is kept.
+    assert result.control("listbox1").shown == (10, 40, 100, 80)
+    assert result.control("button1").shown == (20, 10, 80, 25)
+
+
+@pytest.mark.parametrize(
+    "copies",
+    [
+        None,
+        [],
+        "button",
+        [{"kind": "window"}],
+        [{"kind": "button", "x": 1, "y": 1, "w": 10}],
+        [{"kind": "button", "x": "1", "y": 1, "w": 10, "h": 10}],
+        [{"kind": "button", "x": 1, "y": 1, "w": 0, "h": 10}],
+        [{"kind": "button", "x": 1, "y": 1, "w": 10, "h": 10, "caption": 5}],
+        [{"kind": "timer", "properties": {"interval = 1\nprint 1 #": 5}}],
+        [{"kind": "timer", "properties": {"interval": {"a": 1}}}],
+        [{"kind": "timer", "properties": {"interval": [[1]]}}],
+    ],
+)
+def test_paste_refuses_what_is_not_copied_controls(copies):
+    with pytest.raises(LayoutError):
+        read_layout(COPYABLE).paste_controls(copies)

@@ -78,7 +78,7 @@ the artificial limits and Windows-only dependencies.
 | | |
 |---|---|
 | **Active phase** | None. Phases 18 (modules) and 19 to 22 (visual designer) are complete and tested. |
-| **Active task** | Nothing in progress. `pytest` is green (847 passed, 2 skipped). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built; the owner installed it and tried the designer by hand on 2026-12-21 ("it seems to work fine"). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE is rebuilt in `dist/LeopardIDE/` (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
+| **Active task** | Nothing in progress. `pytest` is green (873 passed, 2 skipped). Copy, cut and paste of controls were added to the designer after 0.7.0 and are in the source only (not tried by hand). Version 0.7.0: `packaging/leopard-lang_0.7.0-1_all.deb` is built; the owner installed it and tried the designer by hand on 2026-12-21 ("it seems to work fine"). The VS Code extension is rebuilt as 0.3.0 (not installed or tried). The PyInstaller-packaged IDE is rebuilt in `dist/LeopardIDE/` (it starts headless; not tried by hand). The phases are committed and pushed to `main`. |
 | **Last updated** | 2026-12-21 |
 | **Blockers** | None |
 | **Next concrete action** | None set. The owner has tried the designer by hand from the installed `.deb` and found no problems. Still untried: the VS Code extension 0.3.0 and the PyInstaller-packaged IDE. The open boxes are at the end of Phase 22 and in Phases 17 and 18. |
@@ -940,8 +940,14 @@ result (button click gave "Hello, Chuck!").
 - [x] `[manual]` The owner used the designer with a real mouse on a real display, from the
       installed 0.7.0 `.deb`, on 2026-12-21: "it seems to work fine". No list of what was
       exercised; everything above was otherwise verified headlessly and by screenshots.
-- [ ] No copy/paste of controls, no align/space-evenly commands, no tab-order editor, no
-      z-order commands (order is declaration order).
+- [x] Copy, cut and paste of controls (added 2026-12-21, after 0.7.0; not in the 0.7.0 `.deb`,
+      release or packaged IDE). `WindowLayout.copy_controls` / `paste_controls`; `Ctrl+C/X/V`
+      and the right-click menu on the canvas; the IDE's Edit menu follows whichever of code and
+      design was used last. A copy carries kind, caption, place, size and plainly-set
+      properties; not event handlers, and not a property the program works out. Verified
+      headlessly only, not with a real mouse and keyboard.
+- [ ] No align/space-evenly commands, no tab-order editor, no z-order commands (order is
+      declaration order).
 - [ ] The menu editor rewrites `menu` blocks whole, so a comment inside one is lost when the
       menus are changed.
 - [ ] A control cannot be placed *inside* a groupbox as its child: Leopard has no containers, a

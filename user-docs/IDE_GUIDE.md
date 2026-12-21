@@ -116,7 +116,18 @@ program that is a plain script with code in it has no window to design.
 | Size by one pixel | `Shift` + arrow keys |
 | Place off the grid | Hold `Alt` while dragging (the grid is 5 pixels) |
 | Delete | `Delete` |
+| Copy, cut, paste | `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, or right-click |
 | Undo, redo | `Ctrl+Z`, `Ctrl+Y` — the same undo as the code editor's |
+
+**Copying controls.** Select one or more controls and copy them, then paste.
+The copies appear a little down and to the right of the originals, already
+selected, so you can drag them into place. Each copy gets a new name
+(`button1`, `button2`, ...) and keeps its caption, size and settings. Its
+event handlers are not copied: double-click the copy to write its own. You
+can paste into another program's window too, and pasting into the code
+instead gives the controls' lines as text. Cut asks about a control's code
+the same way Delete does. While you are working in the picture these keys
+mean controls; click in the code and they mean text again.
 
 **Properties.** Under the toolbox are the properties of what is selected:
 its name, caption, place and size, and settings such as `color`,

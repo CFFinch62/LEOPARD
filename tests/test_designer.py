@@ -677,3 +677,165 @@ def test_the_window_grows_by_its_menu_bar_and_controls_sit_under_it(designer):
     with_menu, _ = designer(WITH_MENU)
     assert with_menu.canvas._origin().y() == plain.canvas._origin().y() + with_menu.canvas._preview.menu_height
     assert with_menu.canvas._frame_rect().height() == plain.canvas._frame_rect().height() + with_menu.canvas._preview.menu_height
+
+
+# ---------------------------------------------------------------------------
+# Copy, cut and paste
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def clipboard(qapp):
+    board = QApplication.clipboard()
+    board.clear()
+    yield board
+    board.clear()
+
+
+def ctrl(canvas, key) -> None:
+    QTest.keyClick(canvas, key, Qt.KeyboardModifier.ControlModifier)
+
+
+def test_copy_and_paste_keys_add_a_renamed_copy_and_select_it(designer, clipboard):
+    panel, editor = designer()
+    panel.canvas.select(["btnGreet"])
+    ctrl(panel.canvas, Qt.Key.Key_C)
+    assert editor.toPlainText() == GREETER  # copying changes nothing
+    ctrl(panel.canvas, Qt.Key.Key_V)
+    assert editor.toPlainText() == GREETER.replace(
+        "    timer as clock\n", '    timer as clock\n    button "Greet" as button1 at 130, 55, 80, 25\n'
+    )
+    assert panel.canvas.selection() == ["button1"]
+    assert panel.canvas._preview.has("button1")
+    ctrl(panel.canvas, Qt.Key.Key_V)
+    assert panel.layout_now().control("button2").shown == (140, 65, 80, 25)
+    editor.undo()
+    editor.undo()
+    assert editor.toPlainText() == GREETER  # each paste is one undo step
+
+
+def test_copy_puts_the_declarations_on_the_clipboard_as_text_too(designer, clipboard):
+    panel, _ = designer()
+    panel.canvas.select(["clock", "nameBox"])
+    assert panel.copy_selected()
+    assert clipboard.text() == "textbox as nameBox at 120, 10, 200, 24   # where the name goes\ntimer as clock"
+
+
+def test_a_copy_takes_its_plain_properties_but_not_its_handlers(designer, clipboard):
+    panel, editor = designer()
+    panel.canvas.select(["nameBox", "btnGreet"])
+    panel.copy_selected()
+    assert panel.paste() == ["textbox1", "button1"]
+    text = editor.toPlainText()
+    assert '    textbox1.text = "placeholder"\n' in text
+    assert text.count("on click") == 1
+    parse(tokenize(text))
+
+
+def test_cut_removes_the_controls_and_paste_puts_them_back_where_they_were(designer, clipboard):
+    panel, editor = designer(GREETER + '    label "x" as spare at 0, 100, 20, 20\n')
+    panel.canvas.select(["spare"])
+    ctrl(panel.canvas, Qt.Key.Key_X)
+    assert editor.toPlainText() == GREETER
+    ctrl(panel.canvas, Qt.Key.Key_V)
+    assert panel.layout_now().control("label1").shown == (0, 100, 20, 20)
+    assert panel.layout_now().control("label1").caption == "x"
+
+
+def test_cut_asks_about_code_as_delete_does_and_can_be_cancelled(designer, clipboard):
+    panel, editor = designer()
+    panel.ask_delete = lambda *args: None
+    panel.canvas.select(["btnGreet"])
+    panel.cut_selected()
+    assert editor.toPlainText() == GREETER
+
+
+def test_paste_into_another_program(designer, clipboard):
+    panel, _ = designer()
+    panel.canvas.select(["nameLabel", "btnGreet"])
+    panel.copy_selected()
+    other, other_editor = designer(NEW_WINDOW)
+    assert other.paste() == ["label2", "button1"]  # NEW_WINDOW already has a label1
+    assert other_editor.toPlainText() == NEW_WINDOW + (
+        '    label "Your name:" as label2 at 20, 20, 100, 24\n'
+        '    button "Greet" as button1 at 130, 55, 80, 25\n'
+    )
+
+
+def test_paste_with_nothing_copied_says_so_and_changes_nothing(designer, clipboard):
+    panel, editor = designer()
+    clipboard.setText("button \"Go\" as b at 1, 1, 10, 10")  # plain text is not copied controls
+    assert not panel.can_paste()
+    ctrl(panel.canvas, Qt.Key.Key_V)
+    assert editor.toPlainText() == GREETER
+    assert "no copied controls" in panel.banner.text()
+
+
+def test_paste_refuses_rubbish_on_the_clipboard(designer, clipboard):
+    from PyQt6.QtCore import QMimeData
+
+    from leopard_ide.app.designer.panel import CLIPBOARD_FORMAT
+
+    panel, editor = designer()
+    for payload in (b"not json", b'[{"kind": "window"}]'):
+        data = QMimeData()
+        data.setData(CLIPBOARD_FORMAT, payload)
+        clipboard.setMimeData(data)
+        assert panel.paste() == []
+        assert editor.toPlainText() == GREETER
+        assert "not Leopard controls" in panel.banner.text()
+
+
+def test_a_control_placed_by_the_running_program_is_not_copied_or_cut(designer, clipboard):
+    text = GREETER + "    label \"?\" as where at mouse_x(), 0, 50, 20\n"
+    panel, editor = designer(text)
+    panel.canvas.select(["where"])
+    assert not panel.copy_selected()
+    assert "was not copied" in panel.banner.text()
+    panel.cut_selected()
+    assert editor.toPlainText() == text
+    assert not panel.can_paste()
+
+
+def test_in_the_ide_the_edit_keys_and_menu_mean_controls_while_the_design_has_the_keyboard(
+    qapp, clipboard, tmp_path, monkeypatch
+):
+    """The IDE's Edit menu has Ctrl+C/X/V for the code editor. With the design in use
+    they must copy controls — not paste the clipboard's text into the code."""
+    monkeypatch.setenv("HOME", str(tmp_path))  # the IDE keeps its settings under the home folder
+    from leopard_ide.app.main_window import MainWindow
+
+    program = tmp_path / "greeter.lep"
+    program.write_text(GREETER, encoding="utf-8")
+    window = MainWindow()
+    try:
+        window.resize(1100, 650)
+        window.show()
+        window._open_file(program)
+        window.toggle_designer_action.setChecked(True)
+        qapp.processEvents()
+        panel, editor = window.designer, window._current_editor()
+        assert editor.toPlainText() == GREETER
+
+        panel.canvas.select(["btnGreet"])
+        panel.canvas.setFocus()
+        ctrl(panel.canvas, Qt.Key.Key_C)
+        ctrl(panel.canvas, Qt.Key.Key_V)
+        one = GREETER.replace(
+            "    timer as clock\n", '    timer as clock\n    button "Greet" as button1 at 130, 55, 80, 25\n'
+        )
+        assert editor.toPlainText() == one
+
+        window._copy()  # Edit > Copy and Edit > Paste, with the design still in use
+        window._paste()
+        assert [c.name for c in panel.layout_now().controls][-1] == "button2"
+
+        editor.setFocus()  # back in the code, Paste is the editor's own again
+        before = editor.toPlainText()
+        window._paste()
+        assert editor.toPlainText() != before
+        assert editor.toPlainText().count('button "Greet" as button1 at 130, 55, 80, 25') == 2  # as text
+        assert program.read_text(encoding="utf-8") == GREETER  # nothing was saved
+    finally:
+        window.hide()
+        window.deleteLater()

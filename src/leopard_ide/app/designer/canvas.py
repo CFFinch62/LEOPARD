@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -62,6 +62,9 @@ class DesignCanvas(QWidget):
     delete_requested = pyqtSignal()
     context_requested = pyqtSignal(str, QPoint)  # name ("" for the window), global position
     disarmed = pyqtSignal()
+    copy_requested = pyqtSignal()
+    cut_requested = pyqtSignal()
+    paste_requested = pyqtSignal()
     undo_requested = pyqtSignal()
     redo_requested = pyqtSignal()
 
@@ -415,6 +418,18 @@ class DesignCanvas(QWidget):
 
     # -- keys ---------------------------------------------------------------------
 
+    def event(self, event) -> bool:
+        # The IDE's Edit menu owns Ctrl+C, Ctrl+X and Ctrl+V for the code editor. While
+        # the design has the keyboard they mean its controls, so claim them here first.
+        if (
+            event.type() == QEvent.Type.ShortcutOverride
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+            and event.key() in (Qt.Key.Key_C, Qt.Key.Key_X, Qt.Key.Key_V)
+        ):
+            event.accept()
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
         modifiers = event.modifiers()
@@ -436,6 +451,12 @@ class DesignCanvas(QWidget):
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             if self._selection:
                 self.delete_requested.emit()
+            return
+        if modifiers & Qt.KeyboardModifier.ControlModifier and key in (Qt.Key.Key_C, Qt.Key.Key_X, Qt.Key.Key_V):
+            if key == Qt.Key.Key_V:
+                self.paste_requested.emit()
+            elif self._selection:
+                (self.copy_requested if key == Qt.Key.Key_C else self.cut_requested).emit()
             return
         if modifiers & Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_A:
             self.select([item.name for item in self.layout_.controls])

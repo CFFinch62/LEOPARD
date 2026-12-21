@@ -8,11 +8,12 @@ and the editor's undo history is the one history for both.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Callable, Optional
 
-from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QTextCursor
+from PyQt6.QtCore import QMimeData, QPoint, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QGuiApplication, QTextCursor
 from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
@@ -63,6 +64,9 @@ DEFAULT_CAPTIONS = {
 NEW_WINDOW = 'window "My Window", 400, 300:\n    label "Hello" as label1 at 10, 10, 100, 24\n'
 
 _RELOAD_DELAY_MS = 350
+
+# Copied controls on the clipboard: JSON, the list `WindowLayout.copy_controls` gives.
+CLIPBOARD_FORMAT = "application/x-leopard-controls"
 
 
 def replace_text(editor: QPlainTextEdit, new_text: str) -> None:
@@ -194,6 +198,9 @@ class DesignerPanel(QWidget):
         canvas.activated.connect(self.go_to_code)
         canvas.menus_requested.connect(self.edit_menus)
         canvas.delete_requested.connect(self.delete_selected)
+        canvas.copy_requested.connect(self.copy_selected)
+        canvas.cut_requested.connect(self.cut_selected)
+        canvas.paste_requested.connect(self.paste)
         canvas.context_requested.connect(self._on_context_menu)
         canvas.disarmed.connect(lambda: self.toolbox.setCurrentRow(0))
         canvas.undo_requested.connect(lambda: self._editor and (self._editor.undo(), self.reload()))
@@ -427,6 +434,75 @@ class DesignerPanel(QWidget):
 
         self._apply(make, select=[])
 
+    # -- copy, cut and paste ------------------------------------------------------
+
+    def copy_selected(self) -> bool:
+        """Put the selected controls on the clipboard. Returns whether anything went.
+
+        They go as Leopard controls, for pasting into a designer, and as the text of
+        their declarations, for pasting anywhere else. Event handlers are not copied.
+        """
+        layout = self._current()
+        names = self.canvas.selection()
+        if layout is None or not names:
+            return False
+        copies, notes = layout.copy_controls(names)
+        if notes:
+            self._show_problem(". ".join(notes) + ".")
+        if not copies:
+            return False
+        wanted = {copy["name"] for copy in copies}
+        lines = [layout.source.splitlines()[item.line - 1].strip() for item in layout.controls if item.name in wanted]
+        data = QMimeData()
+        data.setData(CLIPBOARD_FORMAT, json.dumps(copies).encode("utf-8"))
+        data.setText("\n".join(lines))
+        QGuiApplication.clipboard().setMimeData(data)
+        return True
+
+    def cut_selected(self) -> None:
+        """Copy the selected controls, then delete them (asking about their code as
+        Delete does). Nothing is deleted that could not be copied."""
+        layout = self._current()
+        if layout is None:
+            return
+        names = self.canvas.selection()
+        copies, _notes = layout.copy_controls(names)
+        if len(copies) != len(names):
+            self.copy_selected()  # says which could not be copied
+            return
+        if self.copy_selected():
+            self.delete_selected()
+
+    def can_paste(self) -> bool:
+        data = QGuiApplication.clipboard().mimeData()
+        return data is not None and data.hasFormat(CLIPBOARD_FORMAT)
+
+    def paste(self) -> list[str]:
+        """Add the controls on the clipboard to this window, under new names, and
+        select them. Returns the new names (none if there was nothing to paste)."""
+        if self._current() is None:
+            return []
+        data = QGuiApplication.clipboard().mimeData()
+        if data is None or not data.hasFormat(CLIPBOARD_FORMAT):
+            self._show_problem("There are no copied controls to paste.")
+            return []
+        try:
+            copies = json.loads(bytes(data.data(CLIPBOARD_FORMAT)).decode("utf-8"))
+        except ValueError:
+            copies = None
+        new_names: list[str] = []
+
+        def make(layout: WindowLayout) -> str:
+            edits, names = layout.paste_controls(copies)
+            new_names.extend(names)
+            return apply_edits(layout.source, edits)
+
+        if not self._apply(make, select=[]):
+            return []
+        self.canvas.select(new_names)
+        self.canvas.setFocus()
+        return new_names
+
     def ask_delete(self, names: list[str], has_code: bool, elsewhere: list[int]) -> Optional[bool]:
         """Ask what to do about the code that goes with the controls being deleted.
         Returns True (delete it too), False (leave it), or None (cancel)."""
@@ -536,16 +612,32 @@ class DesignerPanel(QWidget):
             return
         menu = QMenu(self)
         if not name:
+            paste = menu.addAction("Paste")
+            paste.setEnabled(self.can_paste())
+            menu.addSeparator()
             menus = menu.addAction("Menus...")
-            if menu.exec(position) is menus:
+            chosen = menu.exec(position)
+            if chosen is menus:
                 self.edit_menus()
+            elif chosen is paste:
+                self.paste()
             return
         code = menu.addAction("Go to its code")
         rename = menu.addAction("Rename...")
         menu.addSeparator()
+        cut = menu.addAction("Cut")
+        copy = menu.addAction("Copy")
+        paste = menu.addAction("Paste")
+        paste.setEnabled(self.can_paste())
         delete = menu.addAction("Delete")
         chosen = menu.exec(position)
-        if chosen is code:
+        if chosen is cut:
+            self.cut_selected()
+        elif chosen is copy:
+            self.copy_selected()
+        elif chosen is paste:
+            self.paste()
+        elif chosen is code:
             self.go_to_code(name)
         elif chosen is rename:
             new, ok = QInputDialog.getText(self, "Rename", f"New name for '{name}':", text=name)
