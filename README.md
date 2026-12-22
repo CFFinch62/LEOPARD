@@ -159,6 +159,30 @@ sudo dpkg -i leopard-lang_0.8.4-1_all.deb
 sudo apt-get install -f
 ```
 
+### Fedora or openSUSE Tumbleweed
+
+The `.rpm` from the same release installs the same things:
+
+```bash
+sudo dnf install ./leopard-lang-0.8.4-1.noarch.rpm       # Fedora
+sudo zypper install ./leopard-lang-0.8.4-1.noarch.rpm    # openSUSE (it is not signed: zypper asks first)
+```
+
+### Any other Linux
+
+`LeopardIDE-0.8.4-x86_64.AppImage`, also in that release, is the
+[IDE](#the-leopard-ide) as a single file with its own Python and Qt — nothing
+to install:
+
+```bash
+chmod +x LeopardIDE-0.8.4-x86_64.AppImage
+./LeopardIDE-0.8.4-x86_64.AppImage
+```
+
+It needs glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39 and newer).
+Like the Windows build it is the IDE only: for the `leopard` command, or to
+compile a program, use a package above or install from source.
+
 ### Windows
 
 The quickest way is `LeopardIDE-0.8.4-windows-x64.zip` from the
@@ -299,7 +323,7 @@ LANGUAGES/Leopard/
     app/designer/                                     <- the visual designer
   tests/
   build_ide.py                                        <- standalone PyInstaller build of the IDE
-  packaging/                                          <- .deb build (see packaging/README.md)
+  packaging/                                          <- .deb, .rpm and AppImage builds (see packaging/README.md)
 ```
 
 ## Development

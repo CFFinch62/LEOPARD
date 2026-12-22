@@ -3,6 +3,7 @@
 # checked out with Windows line endings does not run.
 * text=auto eol=lf
 *.deb binary
+*.rpm binary
 *.png binary
 *.ico binary
 *.wav binary

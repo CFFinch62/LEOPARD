@@ -1,4 +1,17 @@
-# Debian packaging for Leopard
+# Linux packaging for Leopard
+
+Three ways to get Leopard onto a Linux computer are built from this folder:
+
+| File | For | Holds |
+|------|-----|-------|
+| `leopard-lang_<version>-1_all.deb` | Debian, Ubuntu, Linux Mint | the `leopard` command and the IDE |
+| `leopard-lang-<version>-1.noarch.rpm` | Fedora, openSUSE Tumbleweed | the same files as the `.deb` |
+| `LeopardIDE-<version>-x86_64.AppImage` | any other Linux, or one whose Python is older than 3.12 | the IDE only, with its own Python and Qt |
+
+The `.deb` and the `.rpm` use the distribution's own Python and PyQt6. The
+AppImage brings its own, so it is far larger and needs nothing installed.
+
+## Debian package
 
 This folder contains a self-contained Debian package layout for installing:
 
@@ -40,6 +53,65 @@ source tree, so there's no separate IDE copy to remember to keep in sync.
 sudo dpkg -i packaging/leopard-lang_0.8.4-1_all.deb
 sudo apt-get install -f
 ```
+
+## RPM package
+
+```bash
+./packaging/build-rpm.sh
+```
+
+makes `packaging/leopard-lang-<version>-1.noarch.rpm`, taking the version from
+`pyproject.toml`. It runs `stage.sh` itself and packages the same tree as the
+`.deb` — `packaging/deb/usr/` and `packaging/deb/opt/leopard/` — as described
+by `packaging/rpm/leopard-lang.spec`. Nothing is compiled, so it builds on any
+Linux with `rpmbuild`, Linux Mint included (`sudo apt install rpm`).
+
+It depends on Python 3.12 or later and on PyQt6, which Fedora calls
+`python3-pyqt6` and openSUSE `python3-PyQt6`; either satisfies it. Install it
+with the package manager, which fetches those:
+
+```bash
+sudo dnf install ./leopard-lang-0.8.4-1.noarch.rpm       # Fedora
+sudo zypper install ./leopard-lang-0.8.4-1.noarch.rpm    # openSUSE Tumbleweed
+```
+
+The package is not signed, so `zypper` asks before installing it. RHEL, Rocky,
+AlmaLinux and openSUSE Leap ship an older Python than Leopard needs: use the
+AppImage there.
+
+## AppImage
+
+```bash
+./packaging/build-appimage.sh
+```
+
+makes `dist/linux/LeopardIDE-<version>-x86_64.AppImage`. It runs
+`build_ide.py` (PyInstaller — so it needs `pip install -e ".[gui,build]"`, see
+[the IDE's README](../src/leopard_ide/README.md#build-a-standalone-binary)),
+puts the result in an AppDir with a launcher, the desktop entry and the icon,
+and packs it with [appimagetool](https://github.com/AppImage/appimagetool),
+which it downloads into `build/linux/tools/` the first time. It is about
+75 MB, too large to keep in git: it goes to `dist/`, which git ignores, and
+from there to the release.
+
+To use it, make it executable and run it:
+
+```bash
+chmod +x LeopardIDE-0.8.4-x86_64.AppImage
+./LeopardIDE-0.8.4-x86_64.AppImage
+```
+
+Like the Windows build, it is the IDE only: it writes and runs Leopard
+programs, but has no `leopard` command and cannot compile a program to an
+executable.
+
+**Which distributions it runs on depends on where it is built.** An AppImage
+carries its own libraries but not the C library (glibc), and runs only where
+glibc is at least as new as the one it was built against. The script prints
+the version the result needs. Built on Linux Mint 22 (Ubuntu 24.04) that is
+glibc 2.38: Ubuntu 24.04, Mint 22, Debian 13, Fedora 39 and later — but not
+Debian 12, Ubuntu 22.04 or RHEL 9. Building on an older distribution lowers
+it, as far as glibc 2.34, which the Qt in PyQt6's wheels needs.
 
 ## Notes
 

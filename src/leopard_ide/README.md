@@ -86,7 +86,8 @@ This is a separate, optional distribution path from the Debian package
 (`packaging/stage.sh` + `dpkg-deb`, see
 [`../../packaging/README.md`](../../packaging/README.md)) — most users on
 Linux Mint should just use the `.deb`; this is for Windows, macOS, or a
-Linux without apt. The packaged IDE runs programs but cannot compile them
+Linux without apt. On Linux, `packaging/build-appimage.sh` runs it and
+packs the result into a single AppImage file. The packaged IDE runs programs but cannot compile them
 (the **Build** button needs Python; it says so when clicked).
 
 **A Leopard program you've written:** click the **Build** toolbar button (or
