@@ -18,7 +18,7 @@ list items are chosen with pickers instead of typed. The 0.7 releases brought
 the designer itself and [modules](#programs-in-more-than-one-file-modules),
 which let a program be split across files.
 The [v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4)
-has the latest `.deb` (it adds `.bold`, `.italic` and `.underline`, which the
+has the latest `.deb` and a Windows build of the IDE (it adds `.bold`, `.italic` and `.underline`, which the
 designer offers under `fontsize`); the
 [v0.8.3 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.3)
 saves a program typed without an extension as a `.lep` file; the
@@ -148,7 +148,9 @@ program still has one window. See
 
 ## Installing
 
-On Debian, Ubuntu or Linux Mint, the quickest way is the `.deb` from the
+### Debian, Ubuntu or Linux Mint
+
+The quickest way is the `.deb` from the
 [v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4),
 which installs the `leopard` command and the IDE:
 
@@ -157,7 +159,27 @@ sudo dpkg -i leopard-lang_0.8.4-1_all.deb
 sudo apt-get install -f
 ```
 
-On any system, you can install from source:
+### Windows
+
+The quickest way is `LeopardIDE-0.8.4-windows-x64.zip` from the
+[v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4).
+Unzip it anywhere and run `LeopardIDE.exe` in the `LeopardIDE` folder — no
+Python needed. Keep the folder together: the program needs the `_internal`
+folder beside it.
+
+- It is the [IDE](#the-leopard-ide): it writes and runs Leopard programs, with
+  the designer and the built-in guides. For the `leopard` command, or to
+  compile a program to an `.exe` (`leopard build`, the IDE's **Build**
+  button), install from source instead, as below.
+- The program is not code-signed, so Windows SmartScreen may warn the first
+  time: choose **More info**, then **Run anyway**.
+- In a Leopard program, write a file path with `/`
+  (`"C:/Users/me/notes.txt"`) or doubled backslashes
+  (`"C:\\Users\\me\\notes.txt"`): a single `\` starts an escape.
+
+### From source (Linux, macOS or Windows)
+
+On any system with Python 3.12 or later, you can install from source:
 
 ```bash
 git clone https://github.com/CFFinch62/LEOPARD.git
@@ -176,6 +198,9 @@ pip install -e ".[dev]"       # + pytest, for running this project's own test su
 
 A bare (no-window) script never needs PyQt6 installed at all — the language
 core has zero GUI dependency.
+
+To make your own standalone build of the IDE on Linux, macOS or Windows, see
+[Build a standalone binary](src/leopard_ide/README.md#build-a-standalone-binary).
 
 ## Using the CLI
 
