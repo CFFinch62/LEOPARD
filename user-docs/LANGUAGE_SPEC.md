@@ -77,6 +77,10 @@ no other variant (no `text window`/`graphics window` modes — those were folded
 
 `title, width, height` are the window's header arguments, in that order.
 
+A window may be empty: `window "My App", 500, 400:` with nothing under it shows an empty window.
+It is the only block that may have nothing in it. Every other block (`if`, `while`, `function`,
+`on ...`) needs at least one line.
+
 Either shape may start with `use` lines, which bring in other files ([§18](#18-modules--programs-made-of-more-than-one-file)).
 
 ---
@@ -546,7 +550,7 @@ button "Save" as btnSave at 10, 44, 100, 24
 | Property | Applies to | Type | Read-only? |
 |---|---|---|---|
 | `.text` | textbox, textedit, label, button | string | no |
-| `.color` | textbox, textedit, listbox, combobox, label | string (color name/hex) | no |
+| `.color` | textbox, textedit, listbox, combobox, label, or `window` (the text colour of everything on it that has none of its own) | string (color name/hex) | no |
 | `.background` | any control, or `window` | string (color name/hex) | no |
 | `.font` | any control, or `window` | string (font family name — not a "family, size" pair) | no |
 | `.checked` | checkbox, radiobutton, checkitem | boolean | no |

@@ -124,7 +124,7 @@ def test_an_empty_program_offers_to_add_a_window(designer):
     panel.add_window_button.click()
     assert editor.toPlainText() == "# my program\n" + NEW_WINDOW
     assert panel.pages.currentIndex() == 0
-    assert [c.name for c in panel.layout_now().controls] == ["label1"]
+    assert panel.layout_now().controls == []  # nothing pre-placed: the user builds it all
 
 
 def test_typing_in_the_code_redraws_the_design(designer):
@@ -306,10 +306,22 @@ def test_a_click_with_a_tool_drops_it_at_its_usual_size(designer):
     assert "    listbox as listbox1 at 20, 80, 140, 110\n" in editor.toPlainText()
 
 
-def test_double_clicking_a_tool_adds_one_clear_of_what_is_there(designer):
+def test_double_clicking_a_tool_puts_one_in_the_middle_clear_of_what_is_there(designer):
+    """As in Visual Basic: a double-click in the toolbox drops the control mid-window."""
     panel, editor = designer()
-    panel.toolbox.itemDoubleClicked.emit(tool(panel, "button"))
-    assert '    button "Button" as button1 at 25, 25, 90, 28\n' in editor.toPlainText()  # (10, 10) is taken
+    item = tool(panel, "button")
+    spot = panel.toolbox.visualItemRect(item).center()
+    viewport = panel.toolbox.viewport()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    QTest.mouseDClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    # The window is 360 by 160 and a button 90 by 28: (135, 66), on the 5-pixel grid.
+    assert '    button "Button" as button1 at 135, 65, 90, 28\n' in editor.toPlainText()
+    assert panel.canvas.selection() == ["button1"]
+    assert panel.toolbox.currentRow() == 0 and panel.canvas._armed is None  # nothing left in hand
+
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    QTest.mouseDClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    assert panel.layout_now().control("button2").shown == (150, 80, 90, 28)  # the middle is taken
 
 
 def test_clicking_a_component_adds_it_at_once(designer):
@@ -755,10 +767,10 @@ def test_paste_into_another_program(designer, clipboard):
     panel.canvas.select(["nameLabel", "btnGreet"])
     panel.copy_selected()
     other, other_editor = designer(NEW_WINDOW)
-    assert other.paste() == ["label2", "button1"]  # NEW_WINDOW already has a label1
+    assert other.paste() == ["label1", "button1"]
     assert other_editor.toPlainText() == NEW_WINDOW + (
-        '    label "Your name:" as label2 at 20, 20, 100, 24\n'
-        '    button "Greet" as button1 at 130, 55, 80, 25\n'
+        '    label "Your name:" as label1 at 10, 10, 100, 24\n'
+        '    button "Greet" as button1 at 120, 45, 80, 25\n'
     )
 
 
@@ -987,7 +999,7 @@ def test_a_tab_order_the_program_cannot_have_is_refused_with_a_reason(designer):
 
 
 def test_the_tab_order_button_needs_two_stops(designer):
-    panel, _ = designer(NEW_WINDOW)  # one label: nothing for Tab to stop at
+    panel, _ = designer(NEW_WINDOW)  # an empty window: nothing for Tab to stop at
     assert not panel.tab_order_button.isEnabled()
     panel, _ = designer()  # the Greeter: a textbox and a button
     assert panel.tab_order_button.isEnabled()
@@ -1123,3 +1135,502 @@ def test_a_step_with_nothing_to_step_past_says_so_and_changes_nothing(designer):
     assert not panel.restack_selected("forward")
     assert editor.toPlainText() == STACKED
     assert "nothing that overlaps 'farLabel' is in front of it" in panel.banner.text()
+
+
+# ---------------------------------------------------------------------------
+# Placing a control: every way a person might try it
+# ---------------------------------------------------------------------------
+
+
+def drop_from_toolbox(panel, kind, at: QPoint) -> bool:
+    """Drag `kind` out of the toolbox and let go at `at` on the canvas, as the drag
+    would deliver it. Returns whether the canvas took the drop."""
+    from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
+
+    data = panel.toolbox.mimeData([tool(panel, kind)])
+    canvas, where = panel.canvas, QPointF(at)
+    args = (Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    enter = QDragEnterEvent(at, *args)
+    QApplication.sendEvent(canvas, enter)
+    move = QDragMoveEvent(at, *args)
+    QApplication.sendEvent(canvas, move)
+    if not move.isAccepted():
+        return False
+    drop = QDropEvent(where, *args)
+    QApplication.sendEvent(canvas, drop)
+    return drop.isAccepted()
+
+
+def test_a_new_program_can_be_given_a_window_and_then_controls_with_the_mouse(designer):
+    """From nothing: Add a window, click a kind, click on the window."""
+    panel, editor = designer("# Start typing here\n")
+    QTest.mouseClick(panel.add_window_button, Qt.MouseButton.LeftButton)
+    assert editor.toPlainText() == "# Start typing here\n" + NEW_WINDOW
+
+    item = tool(panel, "button")
+    QTest.mouseClick(
+        panel.toolbox.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+        panel.toolbox.visualItemRect(item).center(),
+    )
+    assert panel.canvas._armed == "button"
+    origin = panel.canvas._client_rect().topLeft()
+    QTest.mouseClick(panel.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, origin + QPoint(200, 150))
+    assert editor.toPlainText().endswith('    button "Button" as button1 at 200, 150, 90, 28\n')
+    assert panel.canvas.selection() == ["button1"]
+
+
+def test_a_kind_dragged_from_the_toolbox_lands_where_it_is_dropped(designer):
+    panel, editor = designer()
+    origin = panel.canvas._client_rect().topLeft()
+    assert drop_from_toolbox(panel, "checkbox", origin + QPoint(202, 99))
+    assert editor.toPlainText() == GREETER.replace(
+        "    timer as clock\n", '    timer as clock\n    checkbox "Check" as checkbox1 at 200, 100, 120, 24\n'
+    )
+    assert panel.canvas.selection() == ["checkbox1"]
+    assert panel.toolbox.currentRow() == 0 and panel.canvas._armed is None
+    editor.undo()
+    assert editor.toPlainText() == GREETER
+
+
+def test_a_control_dropped_off_the_window_is_not_taken_but_a_component_is(designer):
+    panel, editor = designer()
+    outside = panel.canvas._frame_rect().bottomRight() + QPoint(30, 30)
+    assert not drop_from_toolbox(panel, "button", outside)
+    assert editor.toPlainText() == GREETER
+    assert drop_from_toolbox(panel, "timer", outside)  # a timer has no place: anywhere will do
+    assert panel.layout_now().control("timer1").is_component
+
+
+def test_the_pointer_is_not_a_thing_to_drop(designer):
+    panel, editor = designer()
+    assert not drop_from_toolbox(panel, "", panel.canvas._client_rect().center())
+    assert editor.toPlainText() == GREETER
+
+
+def test_nothing_can_be_dropped_while_the_code_has_a_mistake(designer):
+    panel, editor = designer()
+    editor.setPlainText(GREETER.replace("window", "windo"))
+    panel.reload()
+    broken = editor.toPlainText()
+    assert not drop_from_toolbox(panel, "button", panel.canvas._client_rect().center())
+    assert editor.toPlainText() == broken
+
+
+def test_the_highlighted_kind_is_always_the_one_in_hand(designer):
+    """A kind highlighted by the arrow keys (or the start of a drag) used to look
+    chosen while clicks on the window did nothing."""
+    panel, editor = designer()
+    panel.toolbox.setFocus()
+    panel.toolbox.setCurrentRow(0)
+    QTest.keyClick(panel.toolbox, Qt.Key.Key_Down)
+    QTest.keyClick(panel.toolbox, Qt.Key.Key_Down)
+    assert panel.toolbox.currentItem().text() == "button" and panel.canvas._armed == "button"
+    assert "place a button" in panel.tool_hint.text() and panel.tool_hint.isVisible()
+
+    origin = panel.canvas._client_rect().topLeft()
+    QTest.mouseClick(panel.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, origin + QPoint(250, 100))
+    assert panel.layout_now().control("button1").shown == (250, 100, 90, 28)
+    assert panel.toolbox.currentRow() == 0 and not panel.tool_hint.isVisible()
+
+
+def test_arrowing_onto_a_component_adds_nothing_until_it_is_clicked(designer):
+    panel, editor = designer()
+    panel.toolbox.setCurrentItem(tool(panel, "timer"))
+    assert editor.toPlainText() == GREETER and panel.canvas._armed is None
+    assert "Click 'timer'" in panel.tool_hint.text()
+    panel.toolbox.itemClicked.emit(tool(panel, "timer"))
+    assert panel.layout_now().control("timer1").is_component
+
+
+# ---------------------------------------------------------------------------
+# An empty window
+# ---------------------------------------------------------------------------
+
+
+def test_a_new_window_is_empty_and_everything_can_be_built_on_it(designer):
+    panel, editor = designer("")
+    panel.add_window_button.click()
+    assert editor.toPlainText() == 'window "My Window", 400, 300:\n'
+    assert panel.pages.currentIndex() == 0 and not panel.banner.isVisible()
+    assert panel.properties.row_text("title") == "My Window"
+
+    panel.toolbox.itemDoubleClicked.emit(tool(panel, "button"))
+    assert editor.toPlainText() == 'window "My Window", 400, 300:\n    button "Button" as button1 at 155, 135, 90, 28\n'
+    panel.toolbox.itemClicked.emit(tool(panel, "timer"))
+    panel.go_to_code("button1")
+    parse(tokenize(editor.toPlainText()))
+    assert "on click button1:" in editor.toPlainText()
+
+
+def test_the_last_control_can_be_deleted_leaving_an_empty_window(designer):
+    text = 'window "My Window", 400, 300:\n    label "Hello" as label1 at 10, 10, 100, 24\n'
+    panel, editor = designer(text)
+    panel.canvas.select(["label1"])
+    QTest.keyClick(panel.canvas, Qt.Key.Key_Delete)
+    assert editor.toPlainText() == 'window "My Window", 400, 300:\n'
+    assert panel.layout_now() is not None and panel.layout_now().controls == []
+    assert not panel.banner.isVisible()  # still a program the designer can work on
+    editor.undo()
+    assert editor.toPlainText() == text
+
+
+def test_erasing_a_windows_last_line_in_the_code_is_no_mistake(designer):
+    """Typing the body away used to leave an error the designer could not get out of."""
+    panel, editor = designer(NEW_WINDOW + '    label "Hello" as label1 at 10, 10, 100, 24\n')
+    editor.setPlainText(NEW_WINDOW)
+    panel.reload()
+    assert not panel.banner.isVisible() and panel.pages.currentIndex() == 0
+    assert panel.add_control("button") == "button1"
+
+
+def test_menus_can_be_given_to_an_empty_window_and_taken_away_again(designer):
+    from leopard_lang.layout import MenuSpec
+
+    panel, editor = designer(NEW_WINDOW)
+    assert panel.set_menus([MenuSpec("menu", "&File", "fileMenu", [MenuSpec("item", "E&xit", "mnuExit")])])
+    parse(tokenize(editor.toPlainText()))
+    assert panel.set_menus([])
+    assert editor.toPlainText() == NEW_WINDOW
+
+
+# ---------------------------------------------------------------------------
+# The window's colours and font
+# ---------------------------------------------------------------------------
+
+
+def test_the_window_offers_background_color_and_font(designer):
+    panel, _ = designer()
+    labels = [row.label for row in rows_for(panel.layout_now(), [])[1]]
+    assert labels == ["title", "width", "height", "background", "foreground", "font"]
+    assert panel.properties.row_text("prop:background") == ""
+
+
+def test_setting_the_windows_background_writes_a_line_and_shows_in_the_picture(designer):
+    from PyQt6.QtGui import QColor
+
+    panel, editor = designer()
+    grey = panel.canvas._preview.background.name()
+    panel.properties.edit_requested.emit("prop:background", "lightblue")
+    assert editor.toPlainText() == GREETER.replace(
+        'window "Greeter", 360, 160:\n', 'window "Greeter", 360, 160:\n    window.background = "lightblue"\n'
+    )
+    assert panel.properties.row_text("prop:background") == "lightblue"
+    preview = panel.canvas._preview
+    assert preview.background.name() == QColor("lightblue").name() != grey
+    # The label sits on the window, so its picture has the window's colour behind it.
+    assert preview.pixmap("nameLabel").toImage().pixelColor(95, 3).name() == QColor("lightblue").name()
+
+    panel.properties.edit_requested.emit("prop:background", None)  # clearing the cell
+    assert editor.toPlainText() == GREETER
+    assert panel.canvas._preview.background.name() == grey
+
+
+def test_the_windows_text_colour_shows_on_its_labels(designer):
+    panel, editor = designer()
+    panel.properties.edit_requested.emit("prop:color", "red")
+    assert '    window.color = "red"\n' in editor.toPlainText()
+    image = panel.canvas._preview.pixmap("nameLabel").toImage()
+    reds = sum(
+        1 for x in range(image.width()) for y in range(image.height())
+        if image.pixelColor(x, y).red() > 200 and image.pixelColor(x, y).green() < 80
+    )
+    assert reds > 10  # the caption is drawn in red
+
+
+def test_the_designed_window_looks_as_the_running_one_does(designer, qapp):
+    """The picture's background is the colour the real window gets."""
+    from leopard_lang.gui.app_host import run_window
+
+    panel, editor = designer(NEW_WINDOW)
+    panel.properties.edit_requested.emit("prop:background", "#204060")
+    assert editor.toPlainText() == NEW_WINDOW + '    window.background = "#204060"\n'
+    window = run_window(parse(tokenize(editor.toPlainText())), existing_app=qapp)
+    try:
+        qapp.processEvents()
+        assert window.grab().toImage().pixelColor(200, 150).name() == "#204060"
+        assert panel.canvas._preview.background.name() == "#204060"
+    finally:
+        window.close()
+        window.deleteLater()
+
+
+def test_a_colour_that_is_not_one_is_written_but_the_picture_keeps_its_grey(designer):
+    panel, editor = designer()
+    grey = panel.canvas._preview.background.name()
+    panel.properties.edit_requested.emit("prop:background", "notacolour")
+    assert '    window.background = "notacolour"\n' in editor.toPlainText()
+    assert panel.canvas._preview.background.name() == grey
+
+
+# ---------------------------------------------------------------------------
+# Choosing a colour or a font instead of typing one
+# ---------------------------------------------------------------------------
+
+
+def cell(panel, key):
+    table = panel.properties
+    index = next(i for i, row in enumerate(table._rows) if row.key == key)
+    return index, table.cellWidget(index, 1)
+
+
+def test_colour_rows_have_a_swatch_and_a_button_that_opens_the_picker(designer):
+    from leopard_ide.app.designer.properties import ColorCell
+
+    panel, editor = designer()
+    for names in ([], ["nameLabel"]):  # the window, then a control
+        panel.canvas.select(names)
+        for key in ("prop:background", "prop:color"):
+            assert isinstance(cell(panel, key)[1], ColorCell)
+
+    panel.canvas.select([])
+    asked = []
+    panel.properties.pick_color = lambda current, what: asked.append((current, what)) or "#336699"
+    cell(panel, "prop:background")[1].button.click()
+    assert asked == [("", "background")]
+    assert 'window "Greeter", 360, 160:\n    window.background = "#336699"\n' in editor.toPlainText()
+    _, shown = cell(panel, "prop:background")
+    assert shown.edit.text() == "#336699" and "#336699" in shown.swatch.styleSheet()
+
+    cell(panel, "prop:background")[1].button.click()  # the picker opens on the present colour
+    assert asked[-1] == ("#336699", "background")
+
+
+def test_cancelling_the_colour_picker_changes_nothing(designer):
+    panel, editor = designer()
+    panel.properties.pick_color = lambda current, what: None
+    cell(panel, "prop:background")[1].button.click()
+    assert editor.toPlainText() == GREETER
+
+
+def test_a_colour_can_still_be_typed_and_cleared(designer):
+    panel, editor = designer()
+    _, shown = cell(panel, "prop:color")
+    shown.edit.setText("navy")
+    shown.edit.editingFinished.emit()
+    assert '    window.color = "navy"\n' in editor.toPlainText()
+    _, shown = cell(panel, "prop:color")
+    assert "#000080" in shown.swatch.styleSheet()  # navy
+    shown.edit.setText("")
+    shown.edit.editingFinished.emit()
+    assert editor.toPlainText() == GREETER
+
+
+def test_a_controls_colour_uses_the_picker_too(designer):
+    panel, editor = designer()
+    panel.canvas.select(["btnGreet"])
+    panel.properties.pick_color = lambda current, what: "#ff0000"
+    cell(panel, "prop:color")[1].button.click()
+    assert '    btnGreet.color = "#ff0000"\n' in editor.toPlainText()
+
+
+def test_the_real_picker_gives_a_hex_colour_or_nothing(designer, monkeypatch):
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QColorDialog
+
+    panel, _ = designer()
+    starts = []
+    monkeypatch.setattr(
+        QColorDialog, "getColor", staticmethod(lambda start, *args: starts.append(start.name()) or QColor("teal"))
+    )
+    assert panel.properties.pick_color("lightblue", "background") == "#008080"
+    assert panel.properties.pick_color("", "background") == "#008080"
+    assert starts == ["#add8e6", "#ffffff"]
+    monkeypatch.setattr(QColorDialog, "getColor", staticmethod(lambda *args: QColor()))  # cancelled
+    assert panel.properties.pick_color("red", "color") is None
+
+
+def test_font_rows_list_the_fonts_on_this_computer(designer):
+    from PyQt6.QtWidgets import QComboBox
+
+    panel, editor = designer()
+    index, combo = cell(panel, "prop:font")
+    assert isinstance(combo, QComboBox) and combo.isEditable()
+    families = panel.properties.font_families()
+    assert families and combo.count() == len(families) + 1 and combo.itemText(0) == ""
+    family = families[0]
+    combo.setCurrentIndex(1)
+    combo.activated.emit(1)
+    assert f'    window.font = "{family}"\n' in editor.toPlainText()
+    assert cell(panel, "prop:font")[1].currentText() == family
+
+    _, combo = cell(panel, "prop:font")
+    combo.setCurrentIndex(0)  # the blank entry: no font of its own
+    combo.activated.emit(0)
+    assert editor.toPlainText() == GREETER
+
+
+def test_the_colour_of_text_is_labelled_foreground_but_written_as_color(designer):
+    panel, editor = designer()
+    for names, target in (([], "window"), (["nameLabel"], "nameLabel")):
+        panel.canvas.select(names)
+        rows = {row.key: row for row in rows_for(panel.layout_now(), names)[1]}
+        assert rows["prop:color"].label == "foreground" and f"{target}.color" in rows["prop:color"].hint
+        assert rows["prop:background"].label == "background"
+    panel.canvas.select([])
+    asked = []
+    panel.properties.pick_color = lambda current, what: asked.append(what) or "#112233"
+    cell(panel, "prop:color")[1].button.click()
+    assert asked == ["foreground"]  # the picker's title says what is being chosen
+    assert '    window.color = "#112233"\n' in editor.toPlainText()
+    assert "foreground" not in editor.toPlainText()
+
+
+# ---------------------------------------------------------------------------
+# The other rows that are chosen rather than typed
+# ---------------------------------------------------------------------------
+
+CHOOSERS = '''window "Form", 400, 300:
+    bmpbutton "old.png" as picButton at 10, 10, 40, 40
+    listbox as fruitList at 10, 60, 120, 80
+    combobox as emptyCombo at 150, 60, 120, 24
+    serialport as gps
+    fruitList.items = ["Apple", "Banana", "Cherry"]
+'''
+
+
+def choosing(designer, name, tmp_path=None):
+    panel, editor = designer(CHOOSERS)
+    if tmp_path is not None:
+        panel.set_editor(editor, lambda: tmp_path)
+        panel.reload()
+    panel.canvas.select([name])
+    return panel, editor
+
+
+def test_a_bmpbuttons_picture_is_chosen_with_a_file_dialog(designer, tmp_path):
+    from leopard_ide.app.designer.properties import ButtonCell
+
+    (tmp_path / "art").mkdir()
+    picture = tmp_path / "art" / "go.png"
+    picture.write_bytes(b"")
+    panel, editor = choosing(designer, "picButton", tmp_path)
+    index, shown = cell(panel, "caption")
+    assert isinstance(shown, ButtonCell) and panel.properties._rows[index].label == "picture"
+
+    asked = []
+    panel.properties.pick_file = lambda current, folder: asked.append((current, folder)) or str(picture)
+    shown.button.click()
+    assert asked == [("old.png", tmp_path)]
+    # In the program's own folder: written as a path from there, with forward slashes.
+    assert '    bmpbutton "art/go.png" as picButton at 10, 10, 40, 40\n' in editor.toPlainText()
+
+
+def test_a_picture_from_elsewhere_keeps_its_whole_path_and_cancel_changes_nothing(designer, tmp_path):
+    elsewhere = tmp_path / "other" / "pic.png"
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(b"")
+    (tmp_path / "program").mkdir()
+    panel, editor = choosing(designer, "picButton", tmp_path / "program")
+    panel.properties.pick_file = lambda current, folder: None
+    cell(panel, "caption")[1].button.click()
+    assert editor.toPlainText() == CHOOSERS
+    panel.properties.pick_file = lambda current, folder: str(elsewhere)
+    cell(panel, "caption")[1].button.click()
+    assert f'bmpbutton "{elsewhere.as_posix()}" as picButton' in editor.toPlainText()
+
+
+def test_a_listboxs_items_are_edited_one_to_a_line(designer):
+    from leopard_ide.app.designer.properties import ButtonCell, ItemsDialog
+
+    panel, editor = choosing(designer, "fruitList")
+    _, shown = cell(panel, "prop:items")
+    assert isinstance(shown, ButtonCell) and shown.edit.text() == "Apple, Banana, Cherry"
+    asked = []
+    panel.properties.pick_items = lambda current, what: asked.append((current, what)) or ["Apple", "Fig, dried", "Kiwi"]
+    shown.button.click()
+    assert asked == [(["Apple", "Banana", "Cherry"], "fruitList")]
+    assert '    fruitList.items = ["Apple", "Fig, dried", "Kiwi"]\n' in editor.toPlainText()  # a comma is no trouble here
+
+    dialog = ItemsDialog(["a", "b"], "fruitList")
+    assert dialog.text.toPlainText() == "a\nb"
+    dialog.text.setPlainText("one\n\n  two  \n")
+    assert dialog.items() == ["one", "two"]
+
+
+def test_emptying_or_cancelling_the_items_editor(designer):
+    panel, editor = choosing(designer, "fruitList")
+    panel.properties.pick_items = lambda current, what: None  # cancelled
+    cell(panel, "prop:items")[1].button.click()
+    assert editor.toPlainText() == CHOOSERS
+    panel.properties.pick_items = lambda current, what: []
+    cell(panel, "prop:items")[1].button.click()
+    assert "fruitList.items" not in editor.toPlainText()  # no items: the line goes
+
+
+def test_selected_is_chosen_from_the_controls_own_items(designer):
+    from PyQt6.QtWidgets import QComboBox
+
+    panel, editor = choosing(designer, "fruitList")
+    _, combo = cell(panel, "prop:selected")
+    assert isinstance(combo, QComboBox)
+    assert [combo.itemText(i) for i in range(combo.count())] == ["", "1: Apple", "2: Banana", "3: Cherry"]
+    combo.setCurrentIndex(2)
+    combo.activated.emit(2)
+    assert "    fruitList.selected = 2\n" in editor.toPlainText()
+    assert cell(panel, "prop:selected")[1].currentText() == "2: Banana"
+
+    # A control with no items written in the code has nothing to list: it is typed.
+    panel.canvas.select(["emptyCombo"])
+    assert not isinstance(cell(panel, "prop:selected")[1], QComboBox)
+
+
+def test_serial_settings_are_chosen_from_the_values_the_port_accepts(designer):
+    panel, editor = choosing(designer, "gps")
+
+    def options(key):
+        combo = cell(panel, key)[1]
+        return [combo.itemText(i) for i in range(combo.count())], combo.isEditable()
+
+    assert options("prop:parity") == (["", "none", "even", "odd", "mark", "space"], False)
+    assert options("prop:flowcontrol") == (["", "none", "hardware", "software"], False)
+    assert options("prop:databits") == (["", "5", "6", "7", "8"], False)
+    assert options("prop:stopbits") == (["", "1", "2"], False)
+    bauds, typed = options("prop:baud")
+    assert typed and {"4800", "9600", "115200"} <= set(bauds)
+    assert options("prop:device")[1]  # a port that is not plugged in can still be typed
+
+    combo = cell(panel, "prop:parity")[1]
+    combo.setCurrentText("even")
+    combo.activated.emit(combo.currentIndex())
+    assert '    gps.parity = "even"\n' in editor.toPlainText()
+    combo = cell(panel, "prop:baud")[1]
+    combo.setCurrentText("9600")
+    combo.activated.emit(combo.currentIndex())
+    assert "    gps.baud = 9600\n" in editor.toPlainText()  # a number, not a string
+
+    combo = cell(panel, "prop:baud")[1]
+    combo.setEditText("31250")  # an unusual rate, typed
+    combo.lineEdit().editingFinished.emit()
+    assert "    gps.baud = 31250\n" in editor.toPlainText()
+    parse(tokenize(editor.toPlainText()))
+
+
+def test_the_serial_ports_found_on_this_computer_are_offered(designer, monkeypatch):
+    from leopard_lang.gui import components
+
+    monkeypatch.setattr(components, "list_serial_ports", lambda: ["/dev/ttyUSB0", "/dev/ttyACM1"])
+    panel, editor = choosing(designer, "gps")
+    combo = cell(panel, "prop:device")[1]
+    assert [combo.itemText(i) for i in range(combo.count())] == ["", "/dev/ttyUSB0", "/dev/ttyACM1"]
+    combo.setCurrentIndex(1)
+    combo.activated.emit(1)
+    assert '    gps.device = "/dev/ttyUSB0"\n' in editor.toPlainText()
+
+
+def test_every_choice_offered_for_a_serial_port_is_one_it_accepts(qapp):
+    """The drop-downs must never offer a value that is a run-time error."""
+    from leopard_ide.app.designer.properties import choices_for
+    from leopard_lang.gui.components import build_component
+    from leopard_lang.layout import ControlItem
+    from PyQt6.QtCore import QObject
+
+    holder = QObject()
+    port = build_component("serialport", holder)
+    item = ControlItem(kind="serialport", name="gps", line=1, is_component=True)
+    for prop in ("parity", "flowcontrol", "databits", "stopbits", "baud"):
+        choices, _values, _free = choices_for(item, prop)
+        assert choices
+        default = port.get_property(prop)
+        for choice in choices:
+            port.set_property(prop, choice if isinstance(default, str) else int(choice))
+    holder.deleteLater()

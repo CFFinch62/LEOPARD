@@ -244,11 +244,14 @@ class WindowLayout:
         self.width: float = window.width
         self.height: float = window.height
         self.line: int = window.line
-        self.indent: str = self._indent_of(window.body[0].line)
+        # An empty window has no line to take its indentation from.
+        self.indent: str = self._indent_of(window.body[0].line) if window.body else "    "
         self.end_line: int = self._block_end(window.line)
 
         self.controls: list[ControlItem] = []
         self.menus: list[MenuItemInfo] = []
+        # The window's own `window.<property> = ...` lines (background, color, font).
+        self.window_properties: dict[str, PropertyItem] = {}
         self._read_body()
 
     # -- reading ------------------------------------------------------------------
@@ -284,7 +287,16 @@ class WindowLayout:
                 by_name[stmt.target].handlers.setdefault(stmt.event, stmt.line)
             elif isinstance(stmt, ast.PropertyAssignment):
                 target = stmt.target
-                if (
+                if not (isinstance(target, ast.PropertyAccess) and isinstance(target.obj, ast.Identifier)):
+                    continue
+                if target.obj.name == "window" and "window" not in by_name:
+                    literal, value = _literal(stmt.value)
+                    if not literal:
+                        value = self._value_text(stmt.line)
+                    self.window_properties[target.name] = PropertyItem(
+                        name=target.name, value=value, literal=literal, line=stmt.line
+                    )
+                elif (
                     isinstance(target, ast.PropertyAccess)
                     and isinstance(target.obj, ast.Identifier)
                     and isinstance(by_name.get(target.obj.name), ControlItem)
@@ -448,6 +460,31 @@ class WindowLayout:
         if height is not None and height != self.height:
             edits.append(self._replace_token(tokens[5], _format_number(_whole(height, "a window's height"))))
         return edits
+
+    def set_window_property(self, prop: str, value: Any) -> list[Edit]:
+        """Set `window.prop = value` among the window's own statements: change the
+        line that is there, or add one at the top of the window."""
+        text = format_value(value)
+        existing = self.window_properties.get(prop)
+        if existing is not None:
+            if not existing.literal:
+                raise LayoutError(
+                    f"'window.{prop}' is set by a calculation in the program, so it can only be changed in the code"
+                )
+            if existing.value == value and type(existing.value) is type(value):
+                return []
+            tokens = self._by_line[existing.line]
+            eq = next(i for i, token in enumerate(tokens) if token.type is TokenType.EQ)
+            return [Edit((existing.line, tokens[eq + 1].col), (existing.line, _end_col(tokens[-1])), text)]
+        own_lines = [p.line for p in self.window_properties.values()]
+        after = max(own_lines) if own_lines else self.line
+        return [Edit((after + 1, 0), (after + 1, 0), f"{self.indent}window.{prop} = {text}\n")]
+
+    def remove_window_property(self, prop: str) -> list[Edit]:
+        existing = self.window_properties.get(prop)
+        if existing is None:
+            return []
+        return [Edit((existing.line, 0), (existing.line + 1, 0), "")]
 
     @staticmethod
     def _replace_token(token: Token, text: str) -> Edit:
@@ -850,7 +887,6 @@ class WindowLayout:
                     and stmt.target.obj.name == name
                 ):
                     spans.append((stmt.line, stmt.line))
-        self._check_body_survives(spans)
         return self._delete_spans(spans)
 
     def _delete_spans(self, spans: list[tuple[int, int]]) -> list[Edit]:
@@ -874,13 +910,6 @@ class WindowLayout:
             ):
                 merged[-1] = Edit((first_line - 1, 0), last.end, "")
         return merged
-
-    def _check_body_survives(self, spans: list[tuple[int, int]]) -> None:
-        removed = set()
-        for first, last in spans:
-            removed.update(range(first, last + 1))
-        if all(stmt.line in removed for stmt in self._window.body):
-            raise LayoutError("a window needs at least one line inside it, so its last one cannot be removed")
 
     def rename(self, old: str, new: str) -> list[Edit]:
         """Give a control another name, everywhere the program uses it."""
@@ -916,7 +945,6 @@ class WindowLayout:
         existing = self.control(name).properties.get(prop)
         if existing is None:
             return []
-        self._check_body_survives([(existing.line, existing.line)])
         return [Edit((existing.line, 0), (existing.line + 1, 0), "")]
 
     # -- menus --------------------------------------------------------------------
@@ -959,7 +987,6 @@ class WindowLayout:
             spans = [(menu.line, self._block_end(menu.line)) for menu in self.menus]
             first, first_end = spans[0]
             if not specs:
-                self._check_body_survives(spans + handler_spans)
                 edits = self._delete_spans(spans + handler_spans)
             else:
                 edits = [Edit((first, 0), (first_end + 1, 0), text)]

@@ -74,8 +74,8 @@ used for serious work.
 The Leopard IDE has a visual designer. Press **Designer** on the toolbar (or
 `F7`) and a picture of your program's window opens beside the code.
 
-- **Draw controls.** Pick a kind from the toolbox and drag on the window.
-  Move and resize with the mouse or the arrow keys, on a 5-pixel grid.
+- **Place controls.** Double-click a kind in the toolbox, drag it onto the
+  window, or click it and draw it on the window. Move and resize with the mouse or the arrow keys, on a 5-pixel grid.
 - **Set properties.** Name, caption, place, size, colour and more, in a table
   under the toolbox. Renaming a control renames it everywhere the program
   uses it.
@@ -273,7 +273,7 @@ pip install -e ".[dev,gui,build]"
 pytest
 ```
 
-944 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
+994 tests, headless (`QT_QPA_PLATFORM=offscreen` set automatically in
 `tests/conftest.py`), a few seconds to run. See `dev-docs/IMPLEMENTATION_PLAN.md` for
 the full build history and design decisions behind the language.
 

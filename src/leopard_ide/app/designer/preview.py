@@ -47,6 +47,16 @@ class FormPreview:
 
         self._host.resize(int(layout.width), int(layout.height) + self.menu_height)
         self.background: QColor = self._host.palette().color(QPalette.ColorRole.Window)
+        # The window's own colours and font, set as the running program sets them, so
+        # the controls on it are pictured as they will look there.
+        for prop in layout.window_properties.values():
+            if prop.literal and prop.name in ("background", "color", "font"):
+                try:
+                    self._properties.set(self._host, prop.name, prop.value, prop.line)
+                except Exception:  # a wrong value is the program's error to report, when run
+                    continue
+                if prop.name == "background" and QColor(prop.value).isValid():
+                    self.background = QColor(prop.value)
 
         for item in layout.controls:
             if item.is_component or item.shown is None:

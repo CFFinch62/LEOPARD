@@ -210,6 +210,12 @@ class Parser:
         window = self._parse_window_header_if_present()
         if window is not None:
             self._skip_blank_newlines()
+            if not window.body and not self._check(TokenType.EOF):
+                # An empty window is allowed, so lines that were meant to be in it
+                # but are not indented would otherwise get a puzzling message.
+                raise LeopardSyntaxError(
+                    self._peek().line, "the lines of a window must be indented under the window header"
+                )
             self._expect(TokenType.EOF, "expected end of file after the program's window block")
             return ast.Program(window=window, body=[], uses=uses)
 
@@ -254,11 +260,28 @@ class Parser:
         width_tok = self._expect(TokenType.NUMBER, "expected a width after window title")
         self._expect(TokenType.COMMA, "expected ',' after window width")
         height_tok = self._expect(TokenType.NUMBER, "expected a height after window width")
-        body = self._parse_block("the window header")
+        body = self._parse_window_body()
         return ast.WindowDecl(
             title=title_tok.value, width=width_tok.value, height=height_tok.value,
             body=body, line=line,
         )
+
+    def _parse_window_body(self) -> list[ast.Stmt]:
+        """A window's block. Unlike every other block it may be empty (GRAMMAR.md §7):
+        `window "Title", 400, 300:` alone is a program that shows an empty window,
+        which is where a window drawn in the IDE's designer starts."""
+        context = "the window header"
+        self._expect(TokenType.COLON, f"expected ':' after {context}")
+        if self._check(TokenType.EOF):
+            return []
+        self._expect(TokenType.NEWLINE, f"expected a new line after ':' in {context}")
+        self._skip_blank_newlines()
+        if not self._check(TokenType.INDENT):
+            return []
+        self._advance()
+        stmts = self._parse_statements_until(TokenType.DEDENT)
+        self._expect(TokenType.DEDENT, f"expected the indented block in {context} to end")
+        return stmts
 
     # -- blocks & statement sequences ----------------------------------------
 

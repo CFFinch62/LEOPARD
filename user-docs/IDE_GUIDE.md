@@ -95,14 +95,18 @@ moves down when the designer opens and goes back when you close it, and
 **View → Console on Right** is unavailable in between.
 
 **Starting a window.** In a new, empty program the designer shows an
-**Add a window** button, which writes a small window for you to change. A
-program that is a plain script with code in it has no window to design.
+**Add a window** button, which writes an empty window for you to build on:
+nothing is placed on it for you. A program that is a plain script with code
+in it has no window to design.
 
 **Adding controls.** The toolbox lists every kind of control.
 
-- Click a kind, then drag on the window to draw one that size, or just
-  click on the window to drop one at its usual size.
-- Double-click a kind to drop one in the top left corner.
+- Double-click a kind to put one in the middle of the window, as in Visual
+  Basic. Then drag it where you want it.
+- Or drag a kind from the toolbox and let go where it should be.
+- Or click a kind, then click on the window to drop one at its usual size,
+  or drag on the window to draw one that size. A line above the window
+  reminds you what you are holding.
 - `timer`, `serialport`, `tcpclient` and `udplistener` have no place on the
   window. Clicking one adds it at once, and it appears in the tray under
   the window.
@@ -123,6 +127,26 @@ program that is a plain script with code in it has no window to design.
 | Delete | `Delete` |
 | Copy, cut, paste | `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, or right-click |
 | Undo, redo | `Ctrl+Z`, `Ctrl+Y` — the same undo as the code editor's |
+
+**Choosing colours and fonts.** A colour row (`foreground`, `background`) shows
+a swatch of the colour and a **...** button: press it to pick a colour from
+the colour dialog. You can also type a colour's name (`lightblue`, `navy`)
+or a `#rrggbb` value. A `font` row is a list of the fonts on your computer.
+Clear the box, or choose the blank entry at the top of the font list, to go
+back to the usual colour or font. The row called **foreground** is the
+colour of the text; in the code it is the property `color`, as in
+`window.color = "navy"` or `nameLabel.color = "red"`.
+
+**Other things you choose rather than type.**
+
+| Row | On | How it is chosen |
+|---|---|---|
+| `picture` | a bmpbutton | **...** opens a file dialog. A picture in the program's own folder is written by its short path from there |
+| `items` | a listbox or combobox | **...** opens a list to edit, one item on each line. You can still type them with commas between |
+| `selected` | a listbox or combobox | a list of the control's own items (when its items are set in the designer) |
+| `parity`, `flowcontrol`, `databits`, `stopbits` | a serialport | a list of the values a serial port accepts |
+| `baud` | a serialport | a list of the usual speeds; another can be typed |
+| `device` | a serialport | a list of the serial ports found on this computer; another can be typed |
 
 **Copying controls.** Select one or more controls and copy them, then paste.
 The copies appear a little down and to the right of the originals, already
@@ -182,9 +206,13 @@ order; a control you bring to the front becomes the last one Tab reaches.
 As with tab order, a line is not moved below a line that uses the control.
 
 **Properties.** Under the toolbox are the properties of what is selected:
-its name, caption, place and size, and settings such as `color`,
+its name, caption, place and size, and settings such as `foreground`,
 `enabled` or a listbox's `items` (typed with commas between them). With
-nothing selected they are the window's own title and size. Type a new
+nothing selected they are the window's own: its title and size, and its
+`background`, `foreground` (the colour of the text on it) and `font`, which become lines
+such as `window.background = "lightblue"` at the top of the window. A
+window's colours also show through on the controls placed on it, as they
+will when the program runs. Type a new
 value and press Enter. A setting becomes a line such as
 `btnGreet.enabled = false` in the window's code; clearing the value
 removes the line again. Changing a control's **name** changes it everywhere

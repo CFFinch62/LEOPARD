@@ -45,7 +45,7 @@ from leopard_lang.layout import (
 from leopard_lang.lexer import tokenize
 from leopard_lang.tokens import TokenType
 
-from .canvas import DesignCanvas
+from .canvas import TOOL_FORMAT, DesignCanvas, snap
 from .menu_editor import MenuEditorDialog
 from .preview import FormPreview
 from .properties import PropertiesTable, rows_for
@@ -90,12 +90,33 @@ STACK_MENU = [
     ("backward", "Send backward one", True),
     ("back", "Send to back", False),
 ]
-NEW_WINDOW = 'window "My Window", 400, 300:\n    label "Hello" as label1 at 10, 10, 100, 24\n'
+# A new window is empty: the user builds everything on it.
+NEW_WINDOW = 'window "My Window", 400, 300:\n'
 
 _RELOAD_DELAY_MS = 350
 
 # Copied controls on the clipboard: JSON, the list `WindowLayout.copy_controls` gives.
 CLIPBOARD_FORMAT = "application/x-leopard-controls"
+
+
+class ToolboxList(QListWidget):
+    """The toolbox. A kind can be clicked and then drawn on the window, or dragged
+    onto the window; the drag carries the kind's name (`TOOL_FORMAT`)."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QListWidget.DragDropMode.DragOnly)
+
+    def mimeTypes(self) -> list[str]:
+        return [TOOL_FORMAT]
+
+    def mimeData(self, items) -> QMimeData:
+        data = QMimeData()
+        kind = items[0].data(Qt.ItemDataRole.UserRole) if items else ""
+        if kind:  # the Pointer is not a thing to drop
+            data.setData(TOOL_FORMAT, kind.encode("utf-8"))
+        return data
 
 
 def replace_text(editor: QPlainTextEdit, new_text: str) -> None:
@@ -141,10 +162,15 @@ class DesignerPanel(QWidget):
         self.banner.setWordWrap(True)
         self.banner.setContentsMargins(8, 4, 8, 4)
         self.banner.hide()
+        self.tool_hint = QLabel("", self)
+        self.tool_hint.setWordWrap(True)
+        self.tool_hint.setContentsMargins(8, 4, 8, 4)
+        self.tool_hint.hide()
 
-        self.toolbox = QListWidget(self)
+        self.toolbox = ToolboxList(self)
         self.toolbox.setToolTip(
-            "Click a control, then drag on the window to draw it. Double-click to drop one in."
+            "Double-click a control to put one in the middle of the window, or drag it onto the window.\n"
+            "Or click it, then click or drag on the window to draw it."
         )
         pointer = QListWidgetItem("Pointer")
         pointer.setData(Qt.ItemDataRole.UserRole, "")
@@ -155,6 +181,9 @@ class DesignerPanel(QWidget):
             self.toolbox.addItem(item)
         self.toolbox.setCurrentRow(0)
         self.toolbox.itemClicked.connect(self._on_tool_clicked)
+        # The highlighted kind is always the one in hand, however it came to be
+        # highlighted (a click, the arrow keys, the start of a drag).
+        self.toolbox.currentItemChanged.connect(lambda item, _previous: self._on_tool_current(item))
         self.toolbox.itemDoubleClicked.connect(self._on_tool_double_clicked)
 
         self.properties_heading = QLabel("", self)
@@ -239,6 +268,7 @@ class DesignerPanel(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addWidget(self.banner)
+        outer.addWidget(self.tool_hint)
         outer.addWidget(body, 1)
 
         canvas = self.canvas
@@ -273,6 +303,7 @@ class DesignerPanel(QWidget):
                 pass
         self._editor = editor
         self._base_dir = base_dir or (lambda: None)
+        self.properties.base_dir = self._base_dir
         self._timer.stop()
         if editor is not None:
             editor.textChanged.connect(self._on_text_changed)
@@ -361,6 +392,8 @@ class DesignerPanel(QWidget):
             self.properties.show_rows([])
             return
         heading, rows = rows_for(self._layout, self.canvas.selection())
+        selection = self.canvas.selection()
+        self.properties.subject = selection[0] if len(selection) == 1 else ""
         self.properties_heading.setText(heading)
         self.properties.show_rows(rows)
 
@@ -415,6 +448,21 @@ class DesignerPanel(QWidget):
     def _on_window_size(self, width: int, height: int) -> None:
         self._apply(lambda layout: apply_edits(layout.source, layout.set_window(width=width, height=height)))
 
+    def _on_tool_current(self, item: Optional[QListWidgetItem]) -> None:
+        """Take the highlighted kind in hand, and say what to do with it."""
+        kind = item.data(Qt.ItemDataRole.UserRole) if item is not None else ""
+        if kind in COMPONENT_KINDS:
+            self.canvas.arm(None)
+            self.tool_hint.setText(f"Click '{kind}' in the toolbox to add one. It has no place on the window.")
+        elif kind:
+            self.canvas.arm(kind)
+            self.tool_hint.setText(
+                f"Click on the window to place a {kind}, or drag to draw it at a size. Esc puts it down."
+            )
+        else:
+            self.canvas.arm(None)
+        self.tool_hint.setVisible(bool(kind) and self._layout is not None)
+
     def _on_tool_clicked(self, item: QListWidgetItem) -> None:
         kind = item.data(Qt.ItemDataRole.UserRole)
         if kind in COMPONENT_KINDS:
@@ -439,15 +487,17 @@ class DesignerPanel(QWidget):
     def add_control(
         self, kind: str, x: Optional[int] = None, y: Optional[int] = None, w: Optional[int] = None, h: Optional[int] = None
     ) -> Optional[str]:
-        """Add a control of `kind`; returns its name. With no place given, it goes at
-        the top left, stepped clear of anything already exactly there."""
+        """Add a control of `kind`; returns its name. With no place given, it goes in
+        the middle of the window (as a double-click in the toolbox does in Visual
+        Basic), stepped clear of anything already exactly there."""
         layout = self._current()
         if layout is None:
             return None
         name = layout.unused_name(kind)
         default_w, default_h = DEFAULT_SIZES.get(kind, (100, 24))
         if x is None or y is None:
-            x = y = 10
+            x = max(0, snap((layout.width - (w or default_w)) / 2))
+            y = max(0, snap((layout.height - (h or default_h)) / 2))
             taken = {(c.x, c.y) for c in layout.controls}
             while (x, y) in taken:
                 x += 15
@@ -690,7 +740,12 @@ class DesignerPanel(QWidget):
         names = self.canvas.selection()
 
         def make(layout: WindowLayout) -> str:
-            if not names:
+            if not names and key.startswith("prop:"):
+                if value is None:
+                    edits = layout.remove_window_property(key[5:])
+                else:
+                    edits = layout.set_window_property(key[5:], value)
+            elif not names:
                 edits = layout.set_window(**{key: value})
             elif key == "caption":
                 edits = layout.set_caption(names[0], value)

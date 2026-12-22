@@ -409,10 +409,23 @@ def test_delete_control_alone_leaves_its_code_and_reports_where():
     assert layout.references("nameBox") == [9, 16, 20]
 
 
-def test_the_last_line_of_a_window_cannot_be_deleted():
+def test_the_last_line_of_a_window_can_be_deleted_leaving_it_empty():
     source = 'window "W", 200, 100:\n    button "A" as a1 at 0, 0, 20, 20\n'
-    with pytest.raises(LayoutError, match="at least one line"):
-        read_layout(source).delete_control("a1")
+    result = edited(source, read_layout(source).delete_control("a1"))
+    assert result == 'window "W", 200, 100:\n'
+    assert read_layout(result).controls == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    ['window "W", 200, 100:\n', 'window "W", 200, 100:', 'window "W", 200, 100:\n\n    # nothing yet\n'],
+)
+def test_an_empty_window_can_be_read_and_added_to(source):
+    layout = read_layout(source)
+    assert (layout.title, layout.width, layout.height, layout.controls, layout.menus) == ("W", 200, 100, [], [])
+    result = edited(source, layout.add_control("button", "go1", "Go", 10, 20, 80, 25))
+    assert result.splitlines()[:2] == ['window "W", 200, 100:', '    button "Go" as go1 at 10, 20, 80, 25']
+    assert read_layout(result).control("go1").shown == (10, 20, 80, 25)
 
 
 def test_deleting_neighbouring_things_does_not_overlap():
@@ -1226,3 +1239,46 @@ def test_the_running_window_stacks_as_was_set():
     assert on_top_at(source, 100, 45) == "QGroupBox"  # the groupbox, declared later, covers the button
     behind = apply_edits(source, read_layout(source).restack(["whoBox"], "back"))
     assert on_top_at(behind, 100, 45) == "QPushButton"
+
+
+# ---------------------------------------------------------------------------
+# The window's own properties: window.background, window.color, window.font
+# ---------------------------------------------------------------------------
+
+PLAIN = 'window "Form", 300, 200:\n\n    button "Go" as go1 at 10, 10, 80, 25\n'
+
+
+def test_window_property_lines_are_read():
+    source = PLAIN.replace("\n\n", '\n    window.background = "lightblue"\n    window.color = pick()\n\n')
+    props = read_layout(source).window_properties
+    assert (props["background"].value, props["background"].literal, props["background"].line) == ("lightblue", True, 2)
+    assert (props["color"].value, props["color"].literal) == ("pick()", False)
+    assert read_layout(PLAIN).window_properties == {}
+
+
+def test_a_window_property_is_added_at_the_top_of_the_window_then_changed_then_removed():
+    layout = read_layout(PLAIN)
+    one = edited(PLAIN, layout.set_window_property("background", "lightblue"))
+    assert one == 'window "Form", 300, 200:\n    window.background = "lightblue"\n\n    button "Go" as go1 at 10, 10, 80, 25\n'
+    two = edited(one, read_layout(one).set_window_property("color", "navy"))
+    assert two.splitlines()[1:3] == ['    window.background = "lightblue"', '    window.color = "navy"']
+    three = edited(two, read_layout(two).set_window_property("background", "#ffeecc"))
+    assert three.splitlines()[1] == '    window.background = "#ffeecc"'
+    assert read_layout(three).set_window_property("background", "#ffeecc") == []
+    back = edited(three, read_layout(three).remove_window_property("background"))
+    back = edited(back, read_layout(back).remove_window_property("color"))
+    assert back == PLAIN
+    assert read_layout(PLAIN).remove_window_property("background") == []
+
+
+def test_a_window_property_can_be_set_on_an_empty_window():
+    source = 'window "Form", 300, 200:\n'
+    result = edited(source, read_layout(source).set_window_property("background", "black"))
+    assert result == 'window "Form", 300, 200:\n    window.background = "black"\n'
+    assert edited(result, read_layout(result).remove_window_property("background")) == source
+
+
+def test_a_calculated_window_property_is_left_to_the_code():
+    source = PLAIN.replace("\n\n", "\n    window.background = pick()\n\n")
+    with pytest.raises(LayoutError, match="window.background.*calculation"):
+        read_layout(source).set_window_property("background", "red")

@@ -17,7 +17,7 @@ from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
-from leopard_lang.layout import ControlItem, WindowLayout
+from leopard_lang.layout import COMPONENT_KINDS, ControlItem, WindowLayout
 
 from .preview import FormPreview
 
@@ -48,6 +48,10 @@ _LOCKED = QColor("#c0392b")
 
 def snap(value: float, free: bool = False) -> int:
     return int(round(value)) if free else int(round(value / GRID)) * GRID
+
+
+# A toolbox kind being dragged onto the window: the kind's name, as UTF-8.
+TOOL_FORMAT = "application/x-leopard-tool"
 
 
 class DesignCanvas(QWidget):
@@ -82,6 +86,7 @@ class DesignCanvas(QWidget):
         self._drag: Optional[dict] = None
         self._temp: dict[str, tuple[float, float, float, float]] = {}  # geometry while dragging
         self._temp_window: Optional[tuple[int, int]] = None
+        self.setAcceptDrops(True)  # a kind dragged from the toolbox
 
     # -- what is shown ------------------------------------------------------------
 
@@ -415,6 +420,42 @@ class DesignCanvas(QWidget):
             return
         handle = self._handle_at(pos) or self._window_handle_at(pos)
         self.setCursor(_HANDLE_CURSORS[handle] if handle and self._editable else Qt.CursorShape.ArrowCursor)
+
+    # -- a kind dragged from the toolbox ------------------------------------------
+
+    def _dragged_kind(self, event) -> Optional[str]:
+        data = event.mimeData()
+        if not self._editable or not self.layout_ or data is None or not data.hasFormat(TOOL_FORMAT):
+            return None
+        return bytes(data.data(TOOL_FORMAT)).decode("utf-8") or None
+
+    def dragEnterEvent(self, event) -> None:
+        if self._dragged_kind(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        kind = self._dragged_kind(event)
+        # A component has no place, so it can be dropped anywhere; a control goes
+        # where it is dropped, which must be on the window.
+        if kind and (kind in COMPONENT_KINDS or self._client_rect().contains(event.position().toPoint())):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        kind = self._dragged_kind(event)
+        pos = event.position().toPoint()
+        if not kind or not (kind in COMPONENT_KINDS or self._client_rect().contains(pos)):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        x, y = self._to_window(pos)
+        self.setFocus()
+        self.arm(None)
+        self.disarmed.emit()
+        self.draw_requested.emit(kind, snap(x), snap(y), 0, 0)  # 0, 0: its usual size
 
     # -- keys ---------------------------------------------------------------------
 

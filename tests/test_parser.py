@@ -492,3 +492,56 @@ def test_broken_programs_produce_exact_error(source, expected_message):
     with pytest.raises(LeopardSyntaxError) as exc_info:
         parse_src(source)
     assert str(exc_info.value) == expected_message
+
+
+# ---------------------------------------------------------------------------
+# An empty window (GRAMMAR.md §7): the one block that may have nothing in it
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'window "W", 200, 100:',
+        'window "W", 200, 100:\n',
+        'window "W", 200, 100:\n\n\n',
+        'window "W", 200, 100:\n    # nothing here yet\n',
+        '# a program\nwindow "W", 200, 100:\n# done\n',
+    ],
+)
+def test_a_window_may_be_empty(source):
+    program = parse_src(source)
+    assert program.window is not None and program.window.body == []
+    assert (program.window.title, program.window.width, program.window.height) == ("W", 200, 100)
+
+
+def test_window_lines_left_unindented_get_a_message_that_says_so():
+    with pytest.raises(LeopardSyntaxError) as info:
+        parse_src('window "W", 200, 100:\nbutton "Go" as go1 at 0, 0, 50, 20\n')
+    assert info.value.line == 2
+    assert "must be indented under the window header" in info.value.message
+
+
+def test_a_window_header_still_needs_its_colon():
+    with pytest.raises(LeopardSyntaxError, match="expected ':' after the window header"):
+        parse_src('window "W", 200, 100\n')
+
+
+@pytest.mark.parametrize("header", ["if true:", "while true:", "function f():", "repeat 3:"])
+def test_other_blocks_still_may_not_be_empty(header):
+    with pytest.raises(LeopardSyntaxError):
+        parse_src(header + "\n")
+
+
+def test_an_empty_window_runs_and_shows_a_window_with_nothing_on_it():
+    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
+    from leopard_lang.gui.app_host import run_window
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = run_window(parse_src('window "Empty", 320, 200:\n'), existing_app=app)
+    try:
+        assert window.windowTitle() == "Empty" and (window.width(), window.height()) == (320, 200)
+        assert window.findChildren(QtWidgets.QWidget) == []
+    finally:
+        window.close()
+        window.deleteLater()
