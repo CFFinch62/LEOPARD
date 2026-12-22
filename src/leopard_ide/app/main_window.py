@@ -29,6 +29,10 @@ from leopard_ide.app.terminal import TerminalPane
 from leopard_ide.app.themes import ThemeManager
 
 
+# What a program is called until it has been saved under a name of its own.
+NEW_PROGRAM_NAME = "untitled.lep"
+
+
 class MainWindow(QMainWindow):
     """Generic IDE shell with menu, toolbar, file browser, editors, and console."""
 
@@ -325,7 +329,7 @@ class MainWindow(QMainWindow):
         editor.apply_settings(self.settings_manager.settings.editor)
         editor.cursorPositionChanged.connect(self._update_cursor_position)
         editor.set_initial_text("# Start typing here\n")
-        index = self.tabs.addTab(editor, "untitled.py")
+        index = self.tabs.addTab(editor, NEW_PROGRAM_NAME)
         self.tabs.setCurrentIndex(index)
         self._update_title()
 
@@ -546,7 +550,7 @@ class MainWindow(QMainWindow):
         if editor is None:
             self.setWindowTitle("Leopard IDE")
             return
-        path_text = editor.file_path.name if editor.file_path else "untitled"
+        path_text = editor.file_path.name if editor.file_path else NEW_PROGRAM_NAME
         dirty = "*" if editor.is_dirty() else ""
         self.setWindowTitle(f"Leopard IDE - {path_text}{dirty}")
 
@@ -644,7 +648,7 @@ class MainWindow(QMainWindow):
             widget = self.tabs.widget(index)
             if isinstance(widget, CodeEditor) and widget.is_dirty():
                 self.tabs.setCurrentIndex(index)
-                name = widget.file_path.name if widget.file_path else "untitled"
+                name = widget.file_path.name if widget.file_path else NEW_PROGRAM_NAME
                 reply = QMessageBox.question(
                     self,
                     "Unsaved changes",

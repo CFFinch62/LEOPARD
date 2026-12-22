@@ -1634,3 +1634,13 @@ def test_every_choice_offered_for_a_serial_port_is_one_it_accepts(qapp):
         for choice in choices:
             port.set_property(prop, choice if isinstance(default, str) else int(choice))
     holder.deleteLater()
+
+
+# --- a new program's name ---------------------------------------------------
+
+
+def test_a_new_program_is_called_untitled_lep(ide):
+    assert ide.tabs.tabText(ide.tabs.currentIndex()) == "untitled.lep"
+    assert "untitled.lep" in ide.windowTitle()
+    ide._create_new_tab()
+    assert ide.tabs.tabText(ide.tabs.currentIndex()) == "untitled.lep"
