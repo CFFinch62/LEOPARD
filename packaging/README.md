@@ -113,6 +113,22 @@ glibc 2.38: Ubuntu 24.04, Mint 22, Debian 13, Fedora 39 and later — but not
 Debian 12, Ubuntu 22.04 or RHEL 9. Building on an older distribution lowers
 it, as far as glibc 2.34, which the Qt in PyQt6's wheels needs.
 
+## Built on release
+
+`.github/workflows/linux-packages.yml` runs both scripts on GitHub when a
+release is published, from the release's tag, and attaches the `.rpm` and the
+AppImage to it. It first checks that the tag and `pyproject.toml` name the
+same version. It also installs the `.rpm` on Fedora and on openSUSE
+Tumbleweed and runs a program with it, and starts the AppImage, before
+uploading either.
+
+The AppImage is built on Ubuntu 22.04 there, so the one on a release needs
+glibc 2.35 rather than the 2.38 of one built on Linux Mint 22.
+
+To try it without a release, run it by hand (**Actions > Linux packages > Run
+workflow**): the two files are kept with the run for a week and nothing is
+uploaded to a release.
+
 ## Notes
 
 The package currently uses a simple staged install layout and wrapper scripts so it does not depend on folders outside this repository tree.

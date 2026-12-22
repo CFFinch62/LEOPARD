@@ -1,0 +1,158 @@
+# Builds the .rpm and the AppImage and attaches them to a release.
+#
+#   - When a release is published, both are built from the release's tag and
+#     uploaded to it (replacing files of the same name already there).
+#   - Run by hand (Actions > Linux packages > Run workflow), it is a trial run:
+#     both are built from the chosen branch or tag and kept as workflow
+#     artifacts for a week. Nothing is uploaded to a release.
+#
+# The .deb is not built here: it is built and committed with the version bump
+# (packaging/README.md) and attached when the release is made.
+name: Linux packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# bash with pipefail, so a failed build is not hidden by a pipe into tee
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rpm:
+    name: RPM
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to upload to the release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag and pyproject.toml agree on the version
+        if: github.event_name == 'release'
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The release is $GITHUB_REF_NAME but pyproject.toml says $version"
+            exit 1
+          fi
+
+      - name: Install rpmbuild
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Build
+        run: packaging/build-rpm.sh
+
+      # Install it for real, with the distribution's own Python and PyQt6, and
+      # use it: run a program, and load the Qt modules Leopard needs.
+      - name: Install and run it on Fedora
+        run: |
+          docker run --rm -v "$PWD/packaging:/pkg:ro" fedora:latest bash -ec '
+            dnf install -y /pkg/leopard-lang-*.noarch.rpm
+            echo "print \"Leopard runs\"" > /tmp/t.lep
+            leopard run /tmp/t.lep
+            leopard check /opt/leopard/examples/leopard_instruments.lep
+            python3 -c "from PyQt6 import QtWidgets, QtMultimedia, QtNetwork, QtSerialPort"
+          '
+
+      - name: Install and run it on openSUSE Tumbleweed
+        run: |
+          docker run --rm -v "$PWD/packaging:/pkg:ro" opensuse/tumbleweed:latest bash -ec '
+            zypper --non-interactive --no-gpg-checks install /pkg/leopard-lang-*.noarch.rpm
+            echo "print \"Leopard runs\"" > /tmp/t.lep
+            leopard run /tmp/t.lep
+            leopard check /opt/leopard/examples/leopard_instruments.lep
+            python3 -c "from PyQt6 import QtWidgets, QtMultimedia, QtNetwork, QtSerialPort"
+          '
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: packaging/leopard-lang-*.noarch.rpm
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" packaging/leopard-lang-*.noarch.rpm --clobber
+
+  appimage:
+    name: AppImage
+    # The oldest Ubuntu GitHub offers, on purpose: an AppImage runs only where
+    # glibc is at least as new as where it was built (packaging/README.md).
+    # When GitHub retires this runner, move to the next oldest -- the job's
+    # summary shows the glibc the result needs.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # to upload to the release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag and pyproject.toml agree on the version
+        if: github.event_name == 'release'
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The release is $GITHUB_REF_NAME but pyproject.toml says $version"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # PyInstaller copies the system libraries Qt uses into the bundle, so
+      # they have to be here: X11 and Wayland windows, GTK's file dialogs, sound.
+      - name: Install the libraries Qt needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libfontconfig1 libdbus-1-3 libgtk-3-0 libpulse0 \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1
+
+      - name: Install Leopard with PyQt6 and PyInstaller
+        run: pip install -e ".[gui,build]"
+
+      - name: Build
+        run: |
+          packaging/build-appimage.sh | tee build.log
+          {
+            echo "### AppImage"
+            grep '^Needs glibc' build.log
+            ls -lh dist/linux/*.AppImage | awk '{print $5, $NF}'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Start the IDE with no screen. It should still be running when `timeout`
+      # stops it (exit status 124); anything else means it did not start.
+      - name: Start it
+        run: |
+          dist/linux/LeopardIDE-*.AppImage --appimage-extract > /dev/null
+          status=0
+          QT_QPA_PLATFORM=offscreen timeout 20 squashfs-root/AppRun || status=$?
+          if [ "$status" != 124 ]; then
+            echo "::error::The IDE exited with status $status instead of staying open"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: dist/linux/LeopardIDE-*.AppImage
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/linux/LeopardIDE-*.AppImage --clobber
