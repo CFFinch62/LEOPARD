@@ -179,7 +179,7 @@ chmod +x LeopardIDE-0.8.4-x86_64.AppImage
 ./LeopardIDE-0.8.4-x86_64.AppImage
 ```
 
-It needs glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39 and newer).
+It needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer).
 Like the Windows build it is the IDE only: for the `leopard` command, or to
 compile a program, use a package above or install from source.
 
