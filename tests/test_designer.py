@@ -1684,3 +1684,56 @@ def test_a_new_program_is_called_untitled_lep(ide):
     assert "untitled.lep" in ide.windowTitle()
     ide._create_new_tab()
     assert ide.tabs.tabText(ide.tabs.currentIndex()) == "untitled.lep"
+
+
+# --- saving a program --------------------------------------------------------
+
+
+def save_as(ide, monkeypatch, name, chosen_filter="Leopard Files (*.lep)"):
+    from PyQt6.QtWidgets import QFileDialog
+
+    asked = []
+
+    def dialog(parent, title, start, filters):
+        asked.append((start, filters))
+        return str(name), chosen_filter
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(dialog))
+    ide._save_current_file_as()
+    return asked[0]
+
+
+def test_a_program_saved_without_an_extension_gets_lep(ide, monkeypatch, tmp_path):
+    start, filters = save_as(ide, monkeypatch, tmp_path / "price-calc")
+    assert start == "untitled.lep" and filters.startswith("Leopard Files (*.lep)")
+    assert (tmp_path / "price-calc.lep").exists() and not (tmp_path / "price-calc").exists()
+    assert ide._current_editor().file_path == tmp_path / "price-calc.lep"
+    assert ide.tabs.tabText(ide.tabs.currentIndex()) == "price-calc.lep"
+    assert "price-calc.lep" in ide.windowTitle()
+
+
+def test_a_name_typed_with_an_extension_is_kept(ide, monkeypatch, tmp_path):
+    folder = tmp_path / "programs"  # the IDE's settings are kept in tmp_path itself
+    folder.mkdir()
+    save_as(ide, monkeypatch, folder / "one.lep")
+    save_as(ide, monkeypatch, folder / "notes.txt")
+    assert sorted(f.name for f in folder.iterdir()) == ["notes.txt", "one.lep"]
+
+
+def test_all_files_saves_the_name_exactly_as_typed(ide, monkeypatch, tmp_path):
+    folder = tmp_path / "programs"
+    folder.mkdir()
+    save_as(ide, monkeypatch, folder / "plain", "All Files (*)")
+    assert [f.name for f in folder.iterdir()] == ["plain"]
+
+
+def test_adding_the_extension_never_replaces_a_file_unasked(ide, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QMessageBox
+
+    (tmp_path / "old.lep").write_text("keep me\n")
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *args: QMessageBox.StandardButton.No))
+    save_as(ide, monkeypatch, tmp_path / "old")
+    assert (tmp_path / "old.lep").read_text() == "keep me\n" and ide._current_editor().file_path is None
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *args: QMessageBox.StandardButton.Yes))
+    save_as(ide, monkeypatch, tmp_path / "old")
+    assert (tmp_path / "old.lep").read_text() == ide._current_editor().toPlainText()

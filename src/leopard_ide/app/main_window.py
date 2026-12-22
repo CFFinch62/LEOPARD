@@ -396,16 +396,38 @@ class MainWindow(QMainWindow):
         editor = self._current_editor()
         if editor is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save File", "", self._file_dialog_filter())
-        if not path:
+        start = str(editor.file_path) if editor.file_path else NEW_PROGRAM_NAME
+        chosen, chosen_filter = QFileDialog.getSaveFileName(self, "Save File", start, self._file_dialog_filter())
+        if not chosen:
             return
+        path = self._with_program_extension(Path(chosen), chosen_filter)
+        if path != Path(chosen) and path.exists():
+            # The dialog asked about the name as typed, not the one it is saved under.
+            reply = QMessageBox.question(
+                self,
+                "Save File",
+                f"{path.name} already exists.\nDo you want to replace it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
         try:
-            editor.save_to_file(Path(path))
+            editor.save_to_file(path)
         except OSError as exc:
             QMessageBox.critical(self, "Save File", f"Could not save {path}:\n{exc}")
             return
-        self.tabs.setTabText(self.tabs.currentIndex(), Path(path).name)
+        self.tabs.setTabText(self.tabs.currentIndex(), path.name)
+        self._update_title()
         self.status.showMessage(f"Saved {path}")
+
+    def _with_program_extension(self, path: Path, chosen_filter: str) -> Path:
+        """`path` as a program is saved: a name typed with no extension gets the
+        language's own (`price-calc` is saved as `price-calc.lep`). A name that has an
+        extension is kept as typed, and so is any name when "All Files" is chosen."""
+        extensions = self.language_provider.file_extensions
+        if not extensions or path.suffix or chosen_filter.startswith("All Files"):
+            return path
+        return path.with_name(path.name + extensions[0])
 
     def _close_tab(self, index: int) -> None:
         widget = self.tabs.widget(index)

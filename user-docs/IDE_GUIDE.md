@@ -20,6 +20,11 @@ The IDE opens with a single untitled tab, a file browser on the left, and a
 console at the bottom. Open a `.lep` file (**File → Open...**, or double-click
 one in the file browser) and click **Run** on the toolbar.
 
+A program is saved as a `.lep` file. Type a name without an extension, such as
+`price-calc`, and it is saved as `price-calc.lep`. A name you type with an
+extension of its own (`notes.txt`) is kept as it is, and choosing **All Files**
+in the Save dialog saves the name exactly as typed.
+
 ---
 
 ## Layout
