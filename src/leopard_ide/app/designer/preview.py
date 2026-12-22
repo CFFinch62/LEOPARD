@@ -50,7 +50,7 @@ class FormPreview:
         # The window's own colours and font, set as the running program sets them, so
         # the controls on it are pictured as they will look there.
         for prop in layout.window_properties.values():
-            if prop.literal and prop.name in ("background", "color", "font", "fontsize"):
+            if prop.literal and prop.name in ("background", "color", "font", "fontsize", "bold", "italic", "underline"):
                 try:
                     self._properties.set(self._host, prop.name, prop.value, prop.line)
                 except Exception:  # a wrong value is the program's error to report, when run

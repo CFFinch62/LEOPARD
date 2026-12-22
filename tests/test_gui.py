@@ -143,6 +143,34 @@ def test_fontsize_must_be_a_sensible_number(qapp, value, message):
         build(qapp, f'window "W", 200, 200:\n    label "x" as lbl at 0, 0, 100, 20\n    lbl.fontsize = {value}\n')
 
 
+def test_bold_italic_and_underline_keep_the_font_and_its_size(qapp):
+    window = build(
+        qapp,
+        'window "W", 200, 200:\n'
+        "    window.italic = true\n"
+        '    label "x" as lbl at 0, 0, 100, 20\n'
+        '    button "Go" as btn at 0, 30, 100, 20\n'
+        "    lbl.bold = true\n"
+        '    lbl.font = "Courier New"\n'
+        "    lbl.fontsize = 20\n"
+        "    lbl.underline = true\n"
+        "    btn.italic = false\n"
+        "    wasBold = lbl.bold\n"
+        '    if not wasBold:\n        lbl.text = "not bold"\n',
+    )
+    (lbl,) = window.findChildren(QLabel)
+    (btn,) = window.findChildren(QPushButton)
+    font = lbl.font()
+    assert (font.bold(), font.italic(), font.underline()) == (True, True, True)  # italic from the window
+    assert font.family() == "Courier New" and font.pointSize() == 20 and lbl.text() == "x"
+    assert not btn.font().italic() and not btn.font().bold()
+
+
+def test_a_font_style_needs_true_or_false(qapp):
+    with pytest.raises(LeopardRuntimeError, match="needs true/false"):
+        build(qapp, 'window "W", 200, 200:\n    label "x" as lbl at 0, 0, 100, 20\n    lbl.bold = "yes"\n')
+
+
 def test_checked_property(qapp):
     window = build(
         qapp,

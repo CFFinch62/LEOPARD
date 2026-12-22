@@ -235,12 +235,13 @@ This is the biggest structural change. Leopard had ~15 separate keywords just to
 | `.background` | any control / window | `background color` |
 | `.font` | any control / window | `font` |
 | `.fontsize` | any control / window | *(new — the original set a size only as part of `font`)* |
+| `.bold`, `.italic`, `.underline` | any control / window | *(new — booleans; the original had no font styles)* |
 | `.checked` | checkbox, radiobutton | (was implicit in onclick tuple) |
 | `.items` | listbox, combobox | `print listbox`…`print listboxfive` (5-slot ceiling gone — `.items = [...]`, `.items.add(x)`) |
 | `.selected` | listbox, combobox | 1-based index of the selected item, `0` if none is selected — same 1-based convention as list literals |
 | `.visible`, `.enabled` | any control | *(new — original had neither)* |
 
-`.font`'s value is a font-family name (`label.font = "Arial"`), a plain string, not a struct or a "family, size" pair. The size is a property of its own, `.fontsize`, a number of points (`label.fontsize = 14`); the two can be set in either order.
+`.font`'s value is a font-family name (`label.font = "Arial"`), a plain string, not a struct or a "family, size" pair. The size is a property of its own, `.fontsize`, a number of points (`label.fontsize = 14`), and its style is three booleans, `.bold`, `.italic` and `.underline` (`label.bold = true`); all of them can be set in any order.
 
 ```
 nameBox.text = "placeholder"

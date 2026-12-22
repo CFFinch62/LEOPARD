@@ -1301,7 +1301,9 @@ def test_menus_can_be_given_to_an_empty_window_and_taken_away_again(designer):
 def test_the_window_offers_background_color_and_font(designer):
     panel, _ = designer()
     labels = [row.label for row in rows_for(panel.layout_now(), [])[1]]
-    assert labels == ["title", "width", "height", "background", "foreground", "font", "fontsize"]
+    assert labels == [
+        "title", "width", "height", "background", "foreground", "font", "fontsize", "bold", "italic", "underline",
+    ]
     assert panel.properties.row_text("prop:background") == ""
 
 
@@ -1497,6 +1499,44 @@ def test_the_windows_font_size_shows_on_its_controls(designer):
     kinds = {"graphics": False, "bmpbutton": False, "button": True, "listbox": True, "groupbox": True}
     for kind, offered in kinds.items():
         assert ("fontsize" in CONTROL_PROPERTIES[kind]) is offered
+
+
+def test_bold_italic_and_underline_are_chosen_true_or_false(designer):
+    from PyQt6.QtWidgets import QComboBox
+
+    panel, editor = designer()
+    panel.canvas.select(["nameLabel"])
+    labels = [row.label for row in panel.properties._rows]
+    start = labels.index("fontsize")
+    assert labels[start + 1 : start + 4] == ["bold", "italic", "underline"]
+
+    def font():
+        return panel.canvas._preview._widgets["nameLabel"].font()
+
+    assert not font().bold()
+    for style in ("bold", "italic", "underline"):
+        _, combo = cell(panel, f"prop:{style}")
+        assert isinstance(combo, QComboBox) and [combo.itemText(i) for i in range(3)] == ["", "true", "false"]
+        combo.setCurrentIndex(1)
+        combo.activated.emit(1)
+        assert f"    nameLabel.{style} = true\n" in editor.toPlainText()
+    assert font().bold() and font().italic() and font().underline()  # in the picture
+
+    panel.properties.set_value("prop:italic", "false")
+    assert "    nameLabel.italic = false\n" in editor.toPlainText() and not font().italic()
+    for style in ("bold", "italic", "underline"):
+        panel.properties.set_value(f"prop:{style}", "")  # cleared: the line is taken out
+    assert editor.toPlainText() == GREETER
+
+
+def test_the_windows_font_style_shows_on_its_controls(designer):
+    panel, editor = designer()
+    panel.properties.set_value("prop:bold", "true")
+    assert "    window.bold = true\n" in editor.toPlainText()
+    assert panel.canvas._preview._widgets["btnGreet"].font().bold()
+    for kind, offered in {"graphics": False, "bmpbutton": False, "button": True, "textedit": True}.items():
+        for style in ("bold", "italic", "underline"):
+            assert (style in CONTROL_PROPERTIES[kind]) is offered
 
 
 def test_the_colour_of_text_is_labelled_foreground_but_written_as_color(designer):

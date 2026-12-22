@@ -127,12 +127,25 @@ def _fontsize_set(widget: QWidget, size: Any) -> None:
     widget.setFont(font)
 
 
+def _font_style_set(widget: QWidget, style: str, on: bool) -> None:
+    font = QFont(widget.font())  # a copy, so the family and size already set are kept
+    getattr(font, _FONT_STYLES[style])(on)
+    widget.setFont(font)
+
+
+# `.bold`, `.italic`, `.underline`: the QFont setter each one calls.
+_FONT_STYLES = {"bold": "setBold", "italic": "setItalic", "underline": "setUnderline"}
+
+
 _GETTERS = {
     "text": _text_get,
     "color": lambda w: _style_state(w).get("color", ""),
     "background": lambda w: _style_state(w).get("background-color", ""),
     "font": lambda w: w.font().family(),
     "fontsize": _fontsize_get,
+    "bold": lambda w: w.font().bold(),
+    "italic": lambda w: w.font().italic(),
+    "underline": lambda w: w.font().underline(),
     "checked": lambda w: w.isChecked(),
     "items": ListboxItems,
     "selected": _selected_get,
@@ -151,6 +164,9 @@ _SETTERS = {
     "background": lambda w, v: _set_style_prop(w, "background-color", v),
     "font": _font_set,
     "fontsize": _fontsize_set,
+    "bold": lambda w, v: _font_style_set(w, "bold", v),
+    "italic": lambda w, v: _font_style_set(w, "italic", v),
+    "underline": lambda w, v: _font_style_set(w, "underline", v),
     "checked": lambda w, v: w.setChecked(v),
     "items": _set_items,
     "selected": _selected_set,
@@ -160,7 +176,7 @@ _SETTERS = {
 }
 
 _STRING_PROPS = {"text", "color", "background", "font", "title"}
-_BOOL_PROPS = {"checked", "visible", "enabled"}
+_BOOL_PROPS = {"checked", "visible", "enabled", "bold", "italic", "underline"}
 
 
 class PropertyDispatcher:

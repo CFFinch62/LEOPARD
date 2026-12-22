@@ -554,6 +554,7 @@ button "Save" as btnSave at 10, 44, 100, 24
 | `.background` | any control, or `window` | string (color name/hex) | no |
 | `.font` | any control, or `window` | string (font family name — not a "family, size" pair; the size is `.fontsize`) | no |
 | `.fontsize` | any control, or `window` (the size of everything on it that has none of its own) | number — the size of the text in points, from 1 to 500 | no |
+| `.bold`, `.italic`, `.underline` | any control, or `window` (the style of everything on it that does not say otherwise) | boolean | no |
 | `.checked` | checkbox, radiobutton, checkitem | boolean | no |
 | `.items` | listbox, combobox | list of strings (supports `.add()`, `.length`, `[i]`) | no |
 | `.selected` | listbox, combobox | number — 1-based index of selection, `0` if none | no |

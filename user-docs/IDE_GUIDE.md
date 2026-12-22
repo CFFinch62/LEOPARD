@@ -138,7 +138,8 @@ a swatch of the colour and a **...** button: press it to pick a colour from
 the colour dialog. You can also type a colour's name (`lightblue`, `navy`)
 or a `#rrggbb` value. A `font` row is a list of the fonts on your computer,
 and the `fontsize` row under it is the size of the text in points: choose one
-from the list or type any other.
+from the list or type any other. Under that, `bold`, `italic` and `underline`
+are each `true` or `false`; leave one blank and the text is as the window's.
 Clear the box, or choose the blank entry at the top of the font list, to go
 back to the usual colour, font or size. The row called **foreground** is the
 colour of the text; in the code it is the property `color`, as in
@@ -216,7 +217,7 @@ As with tab order, a line is not moved below a line that uses the control.
 its name, caption, place and size, and settings such as `foreground`,
 `enabled` or a listbox's `items` (typed with commas between them). With
 nothing selected they are the window's own: its title and size, and its
-`background`, `foreground` (the colour of the text on it), `font` and `fontsize`, which become lines
+`background`, `foreground` (the colour of the text on it), `font`, `fontsize`, `bold`, `italic` and `underline`, which become lines
 such as `window.background = "lightblue"` at the top of the window. A
 window's colours also show through on the controls placed on it, as they
 will when the program runs. Type a new

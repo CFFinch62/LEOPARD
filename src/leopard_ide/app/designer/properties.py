@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
 
 from leopard_lang.layout import CAPTION_KINDS, ControlItem, WindowLayout
 
-_COMMON = ["color", "background", "font", "fontsize", "enabled", "visible"]
+_COMMON = ["color", "background", "font", "fontsize", "bold", "italic", "underline", "enabled", "visible"]
 
 # The `.property` lines the designer offers for each kind, in the order shown. A
 # property the program already sets is shown whether or not it is listed here.
@@ -57,12 +57,21 @@ CONTROL_PROPERTIES = {
 }
 
 # The `window.<property> = ...` lines offered for the window itself.
-WINDOW_PROPERTIES = ["background", "color", "font", "fontsize"]
+WINDOW_PROPERTIES = ["background", "color", "font", "fontsize", "bold", "italic", "underline"]
 _WINDOW_HINTS = {
     "background": "The window's colour, for example lightblue or #ffeecc. Not set: the usual grey",
     "color": "The colour of the text on the window (window.color in the code). Not set: the usual black",
     "font": "The font of the text on the window. Not set: the usual one",
     "fontsize": "The size, in points, of the text on the window. Not set: the usual size",
+    "bold": "Whether the text on the window is bold. Not set: it is not",
+    "italic": "Whether the text on the window is italic. Not set: it is not",
+    "underline": "Whether the text on the window is underlined. Not set: it is not",
+}
+# The same for a control, whose text is as the window's unless it says otherwise.
+_STYLE_HINTS = {
+    "bold": "Whether its text is bold. Not set: as the window's",
+    "italic": "Whether its text is italic. Not set: as the window's",
+    "underline": "Whether its text is underlined. Not set: as the window's",
 }
 
 # How a property is named in the table, where that is plainer than its name in the
@@ -117,6 +126,7 @@ def choices_for(item: Optional[ControlItem], prop: str) -> tuple[list[str], dict
 PROPERTY_TYPES = {
     "text": "str", "color": "color", "background": "color", "font": "font", "fontsize": "num", "title": "str",
     "checked": "bool", "enabled": "bool", "visible": "bool",
+    "bold": "bool", "italic": "bool", "underline": "bool",
     "selected": "int", "items": "list",
 }
 
@@ -253,6 +263,8 @@ def rows_for(layout: WindowLayout, names: list[str]) -> tuple[str, list[Row]]:
                 hint = f"The colour of its text ({item.name}.{name} in the code). Not set"
             if name == "fontsize" and not item.is_component:
                 hint = "The size of its text, in points. Not set: the usual size"
+            if name in _STYLE_HINTS and not item.is_component:
+                hint = _STYLE_HINTS[name]
             row = Row(f"prop:{name}", shown_name(name), "", kind, True, hint)
         elif prop.literal:
             row = Row(f"prop:{name}", shown_name(name), show_value(prop.value), _type_of(prop.value) if kind == "str" and not isinstance(prop.value, str) else kind)
