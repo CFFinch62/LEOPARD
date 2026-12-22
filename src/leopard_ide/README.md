@@ -115,11 +115,12 @@ to do but never did.
   numbers, comments, operators, and `.property` access, each its own color.
 
 ## Examples
-[`../../examples/`](../../examples/) has sixteen complete, runnable programs
+[`../../examples/`](../../examples/) has twenty-three complete, runnable programs
 arranged as a full curriculum — from bare-script fundamentals (variables,
-control flow, functions, lists, file I/O — no window at all) through every
-window kind (controls, dialogs, menus, turtle graphics, text windows, sound)
-to two capstone programs that combine it all. See
+control flow, functions, lists, file I/O, modules — no window at all) through
+windows and controls (dialogs, menus, turtle graphics, text areas, sound) to
+serial ports and networking, ending with capstone programs that combine it
+all. See
 [`../../examples/README.md`](../../examples/README.md) for the complete,
 ordered list and what each lesson covers.
 
