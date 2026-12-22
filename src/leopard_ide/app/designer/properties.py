@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
 
 from leopard_lang.layout import CAPTION_KINDS, ControlItem, WindowLayout
 
-_COMMON = ["color", "background", "font", "enabled", "visible"]
+_COMMON = ["color", "background", "font", "fontsize", "enabled", "visible"]
 
 # The `.property` lines the designer offers for each kind, in the order shown. A
 # property the program already sets is shown whether or not it is listed here.
@@ -57,11 +57,12 @@ CONTROL_PROPERTIES = {
 }
 
 # The `window.<property> = ...` lines offered for the window itself.
-WINDOW_PROPERTIES = ["background", "color", "font"]
+WINDOW_PROPERTIES = ["background", "color", "font", "fontsize"]
 _WINDOW_HINTS = {
     "background": "The window's colour, for example lightblue or #ffeecc. Not set: the usual grey",
     "color": "The colour of the text on the window (window.color in the code). Not set: the usual black",
     "font": "The font of the text on the window. Not set: the usual one",
+    "fontsize": "The size, in points, of the text on the window. Not set: the usual size",
 }
 
 # How a property is named in the table, where that is plainer than its name in the
@@ -76,11 +77,17 @@ def shown_name(prop: str) -> str:
 # Serial settings that are always one of a few values. The words come from the
 # component itself (leopard_lang.gui.components), so the lists cannot drift from it.
 STANDARD_BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
+# The sizes offered for a font, in points. Any other may be typed.
+FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
 
 
-def choices_for(item: ControlItem, prop: str) -> tuple[list[str], dict[str, str], bool]:
+def choices_for(item: Optional[ControlItem], prop: str) -> tuple[list[str], dict[str, str], bool]:
     """`(choices, choice_values, free)` for a property that is picked from a list, or
-    `([], {}, True)` for one that is simply typed."""
+    `([], {}, True)` for one that is simply typed. `item` is None for the window."""
+    if prop == "fontsize" and not (item is not None and item.is_component):
+        return [str(n) for n in FONT_SIZES], {}, True
+    if item is None:
+        return [], {}, True
     if item.kind == "serialport":
         from leopard_lang.gui import components
 
@@ -108,7 +115,7 @@ def choices_for(item: ControlItem, prop: str) -> tuple[list[str], dict[str, str]
 
 
 PROPERTY_TYPES = {
-    "text": "str", "color": "color", "background": "color", "font": "font", "title": "str",
+    "text": "str", "color": "color", "background": "color", "font": "font", "fontsize": "num", "title": "str",
     "checked": "bool", "enabled": "bool", "visible": "bool",
     "selected": "int", "items": "list",
 }
@@ -205,11 +212,13 @@ def rows_for(layout: WindowLayout, names: list[str]) -> tuple[str, list[Row]]:
             prop = set_now.get(name)
             kind = PROPERTY_TYPES.get(name, "str")
             if prop is None:
-                rows.append(Row(f"prop:{name}", shown_name(name), "", kind, True, _WINDOW_HINTS.get(name, "Not set")))
+                row = Row(f"prop:{name}", shown_name(name), "", kind, True, _WINDOW_HINTS.get(name, "Not set"))
             elif prop.literal:
-                rows.append(Row(f"prop:{name}", shown_name(name), show_value(prop.value), kind))
+                row = Row(f"prop:{name}", shown_name(name), show_value(prop.value), kind)
             else:
-                rows.append(Row(f"prop:{name}", shown_name(name), f"= {prop.value}", kind, False, "Set by a calculation in the code"))
+                row = Row(f"prop:{name}", shown_name(name), f"= {prop.value}", kind, False, "Set by a calculation in the code")
+            row.choices, row.choice_values, row.free = choices_for(None, name)
+            rows.append(row)
         return "Window", rows
     if len(names) > 1:
         return f"{len(names)} controls selected", []
@@ -242,6 +251,8 @@ def rows_for(layout: WindowLayout, names: list[str]) -> tuple[str, list[Row]]:
             hint = f"Starts as {show_value(default)}" if default not in (None, "") else "Not set"
             if name in PROPERTY_LABELS:
                 hint = f"The colour of its text ({item.name}.{name} in the code). Not set"
+            if name == "fontsize" and not item.is_component:
+                hint = "The size of its text, in points. Not set: the usual size"
             row = Row(f"prop:{name}", shown_name(name), "", kind, True, hint)
         elif prop.literal:
             row = Row(f"prop:{name}", shown_name(name), show_value(prop.value), _type_of(prop.value) if kind == "str" and not isinstance(prop.value, str) else kind)
@@ -532,5 +543,9 @@ class PropertiesTable(QTableWidget):
         except ValueError as exc:
             self.problem.emit(f"{row.label}: {exc}")
             self.show_rows(self._rows)  # put the old text back
+            return
+        if row.key == "prop:fontsize" and not 1 <= value <= 500:
+            self.problem.emit(f"{row.label}: a size in points, from 1 to 500")
+            self.show_rows(self._rows)
             return
         self.edit_requested.emit(row.key, value)

@@ -411,6 +411,7 @@ first = fruitList.items[1]
 | `.color` | textbox, textedit, listbox, combobox, label | text color |
 | `.background` | any control / window | background color |
 | `.font` | any control / window | font family |
+| `.fontsize` | any control / window | size of the text, in points (`title.fontsize = 18`) |
 | `.checked` | checkbox, radiobutton, checkitem | on/off state |
 | `.items` | listbox, combobox | the list of entries (also supports `.add()`) |
 | `.selected` | listbox, combobox | the 1-based index of the current selection |

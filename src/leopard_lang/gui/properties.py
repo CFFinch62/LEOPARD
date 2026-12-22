@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PyQt6.QtGui import QAction, QFont
+from PyQt6.QtGui import QAction, QFont, QFontInfo
 from PyQt6.QtWidgets import QComboBox, QListWidget, QTextEdit, QWidget
 
 from ..errors import LeopardRuntimeError, describe_type
@@ -105,11 +105,34 @@ def _set_style_prop(widget: QWidget, css_key: str, value: str) -> None:
     widget.setStyleSheet("; ".join(f"{k}: {v}" for k, v in style.items()))
 
 
+def _font_set(widget: QWidget, family: str) -> None:
+    # A copy of the widget's own font, so a `.fontsize` already set is kept.
+    font = QFont(widget.font())
+    font.setFamily(family)
+    widget.setFont(font)
+
+
+def _fontsize_get(widget: QWidget) -> Any:
+    size = QFontInfo(widget.font()).pointSizeF()
+    return int(size) if size == int(size) else size
+
+
+def _fontsize_set(widget: QWidget, size: Any) -> None:
+    if isinstance(size, bool) or not isinstance(size, (int, float)):
+        raise ValueError(f"'.fontsize' needs a number, not {describe_type(size)}")
+    if not 1 <= size <= 500:
+        raise ValueError(f"'.fontsize' needs a size in points from 1 to 500, not {size}")
+    font = QFont(widget.font())  # a copy, so a `.font` already set is kept
+    font.setPointSizeF(float(size))
+    widget.setFont(font)
+
+
 _GETTERS = {
     "text": _text_get,
     "color": lambda w: _style_state(w).get("color", ""),
     "background": lambda w: _style_state(w).get("background-color", ""),
     "font": lambda w: w.font().family(),
+    "fontsize": _fontsize_get,
     "checked": lambda w: w.isChecked(),
     "items": ListboxItems,
     "selected": _selected_get,
@@ -126,7 +149,8 @@ _SETTERS = {
     "text": _text_set,
     "color": lambda w, v: _set_style_prop(w, "color", v),
     "background": lambda w, v: _set_style_prop(w, "background-color", v),
-    "font": lambda w, v: w.setFont(QFont(v)),
+    "font": _font_set,
+    "fontsize": _fontsize_set,
     "checked": lambda w, v: w.setChecked(v),
     "items": _set_items,
     "selected": _selected_set,

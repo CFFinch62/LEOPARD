@@ -106,6 +106,43 @@ def test_color_and_background_do_not_clobber_each_other(qapp):
     assert "background-color: blue" in style
 
 
+def test_fontsize_property_sets_the_size_in_points_and_keeps_the_family(qapp):
+    for lines in (
+        '    lbl.font = "Courier New"\n    lbl.fontsize = 20\n',
+        '    lbl.fontsize = 20\n    lbl.font = "Courier New"\n',  # in either order
+    ):
+        window = build(
+            qapp,
+            'window "W", 200, 200:\n'
+            '    label "x" as lbl at 0, 0, 100, 20\n' + lines + "    points = lbl.fontsize\n",
+        )
+        (lbl,) = window.findChildren(QLabel)
+        assert lbl.font().pointSize() == 20
+        assert lbl.font().family() == "Courier New"
+
+
+def test_window_fontsize_is_the_size_of_the_controls_on_it(qapp):
+    window = build(
+        qapp,
+        'window "W", 200, 200:\n'
+        "    window.fontsize = 18\n"
+        '    label "x" as lbl at 0, 0, 100, 20\n'
+        '    button "Go" as btn at 0, 30, 100, 20\n'
+        '    lbl.font = "Courier New"\n'
+        "    btn.fontsize = 9.5\n",
+    )
+    (lbl,) = window.findChildren(QLabel)
+    (btn,) = window.findChildren(QPushButton)
+    assert lbl.font().pointSize() == 18 and lbl.font().family() == "Courier New"
+    assert btn.font().pointSizeF() == 9.5
+
+
+@pytest.mark.parametrize("value, message", [('"big"', "needs a number"), ("0", "from 1 to 500"), ("true", "needs a number")])
+def test_fontsize_must_be_a_sensible_number(qapp, value, message):
+    with pytest.raises(LeopardRuntimeError, match=message):
+        build(qapp, f'window "W", 200, 200:\n    label "x" as lbl at 0, 0, 100, 20\n    lbl.fontsize = {value}\n')
+
+
 def test_checked_property(qapp):
     window = build(
         qapp,

@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QApplication, QPlainTextEdit  # noqa: E402
 from leopard_ide.app.designer import DesignerPanel  # noqa: E402
 from leopard_ide.app.designer.canvas import GRID, snap  # noqa: E402
 from leopard_ide.app.designer.panel import NEW_WINDOW, replace_text  # noqa: E402
-from leopard_ide.app.designer.properties import component_properties, parse_value, rows_for  # noqa: E402
+from leopard_ide.app.designer.properties import CONTROL_PROPERTIES, component_properties, parse_value, rows_for  # noqa: E402
 from leopard_lang.layout import read_layout  # noqa: E402
 from leopard_lang.lexer import tokenize  # noqa: E402
 from leopard_lang.parser import parse  # noqa: E402
@@ -1301,7 +1301,7 @@ def test_menus_can_be_given_to_an_empty_window_and_taken_away_again(designer):
 def test_the_window_offers_background_color_and_font(designer):
     panel, _ = designer()
     labels = [row.label for row in rows_for(panel.layout_now(), [])[1]]
-    assert labels == ["title", "width", "height", "background", "foreground", "font"]
+    assert labels == ["title", "width", "height", "background", "foreground", "font", "fontsize"]
     assert panel.properties.row_text("prop:background") == ""
 
 
@@ -1457,6 +1457,46 @@ def test_font_rows_list_the_fonts_on_this_computer(designer):
     combo.setCurrentIndex(0)  # the blank entry: no font of its own
     combo.activated.emit(0)
     assert editor.toPlainText() == GREETER
+
+
+def test_a_font_size_is_chosen_from_a_list_or_typed(designer):
+    from PyQt6.QtWidgets import QComboBox
+
+    panel, editor = designer()
+    panel.canvas.select(["nameLabel"])
+    labels = [row.label for row in panel.properties._rows]
+    assert labels.index("fontsize") == labels.index("font") + 1
+    _, combo = cell(panel, "prop:fontsize")
+    assert isinstance(combo, QComboBox) and combo.isEditable() and combo.itemText(0) == ""
+    usual = panel.canvas._preview._widgets["nameLabel"].font().pointSize()
+    combo.setCurrentIndex(combo.findText("24"))
+    combo.activated.emit(combo.currentIndex())
+    assert "    nameLabel.fontsize = 24\n" in editor.toPlainText()
+    assert usual != 24 and panel.canvas._preview._widgets["nameLabel"].font().pointSize() == 24  # in the picture
+
+    panel.properties.set_value("prop:fontsize", "13")  # a size that is not in the list
+    assert "    nameLabel.fontsize = 13\n" in editor.toPlainText()
+    assert cell(panel, "prop:fontsize")[1].currentText() == "13"
+
+    problems = []
+    panel.properties.problem.connect(problems.append)
+    before = editor.toPlainText()
+    for wrong in ("0", "huge"):
+        panel.properties.set_value("prop:fontsize", wrong)
+    assert len(problems) == 2 and editor.toPlainText() == before
+
+    panel.properties.set_value("prop:fontsize", "")  # cleared: the usual size again
+    assert editor.toPlainText() == GREETER
+
+
+def test_the_windows_font_size_shows_on_its_controls(designer):
+    panel, editor = designer()
+    panel.properties.set_value("prop:fontsize", "20")
+    assert "    window.fontsize = 20\n" in editor.toPlainText()
+    assert panel.canvas._preview._widgets["btnGreet"].font().pointSize() == 20
+    kinds = {"graphics": False, "bmpbutton": False, "button": True, "listbox": True, "groupbox": True}
+    for kind, offered in kinds.items():
+        assert ("fontsize" in CONTROL_PROPERTIES[kind]) is offered
 
 
 def test_the_colour_of_text_is_labelled_foreground_but_written_as_color(designer):
