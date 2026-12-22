@@ -17,8 +17,11 @@ controls can be dragged from the toolbox; and colours, fonts, pictures and
 list items are chosen with pickers instead of typed. The 0.7 releases brought
 the designer itself and [modules](#programs-in-more-than-one-file-modules),
 which let a program be split across files.
-The [v0.8.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.0)
-has the latest release notes and the `.deb`; the
+The [v0.8.1 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.1)
+has the latest `.deb` (a small fix: a new program's tab is named
+`untitled.lep`); the
+[v0.8.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.0)
+describes what is new in 0.8, and the
 [v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0)
 describes the designer and modules.
 
@@ -142,11 +145,11 @@ program still has one window. See
 ## Installing
 
 On Debian, Ubuntu or Linux Mint, the quickest way is the `.deb` from the
-[v0.8.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.0),
+[v0.8.1 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.1),
 which installs the `leopard` command and the IDE:
 
 ```bash
-sudo dpkg -i leopard-lang_0.8.0-1_all.deb
+sudo dpkg -i leopard-lang_0.8.1-1_all.deb
 sudo apt-get install -f
 ```
 
