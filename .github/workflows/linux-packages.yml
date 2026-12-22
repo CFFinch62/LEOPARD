@@ -108,7 +108,8 @@ jobs:
           python-version: "3.12"
 
       # PyInstaller copies the system libraries Qt uses into the bundle, so
-      # they have to be here: X11 and Wayland windows, GTK's file dialogs, sound.
+      # they have to be here: X11 and Wayland windows, GTK's file dialogs, sound
+      # and video. The build step fails if PyInstaller could not find one.
       - name: Install the libraries Qt needs
         run: |
           sudo apt-get update
@@ -117,14 +118,20 @@ jobs:
             libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libwayland-client0 libwayland-cursor0 libwayland-egl1
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libva2 libva-drm2 libva-x11-2
 
       - name: Install Leopard with PyQt6 and PyInstaller
         run: pip install -e ".[gui,build]"
 
       - name: Build
         run: |
-          packaging/build-appimage.sh | tee build.log
+          packaging/build-appimage.sh 2>&1 | tee build.log
+          if grep -q 'Library not found' build.log; then
+            echo "::error::PyInstaller could not find a library Qt needs: add its package to the step above"
+            grep -o "could not resolve '[^']*'" build.log | sort -u
+            exit 1
+          fi
           {
             echo "### AppImage"
             grep '^Needs glibc' build.log
