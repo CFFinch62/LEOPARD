@@ -1,0 +1,100 @@
+# Start typing here
+window "Leopard Price Calculator", 350, 300:
+    label "PRICE ($)" as lblPrice at 25, 30, 100, 24
+    textbox as txtPrice at 160, 30, 140, 26
+    textbox as txtMargin at 160, 70, 140, 26
+    textbox as txtProfit at 160, 110, 140, 26
+    textbox as txtMarkup at 160, 150, 140, 26
+    textbox as txtCost at 160, 190, 140, 26
+    label "MARGIN (%)" as lblMargin at 25, 70, 100, 24
+    label "PROFIT ($)" as lblProfit at 25, 110, 100, 24
+    label "MARKUP (%)" as lblMarkup at 25, 150, 100, 24
+    label "COST ($)" as lblCost at 25, 190, 100, 24
+    button "RESET" as btnReset at 25, 240, 90, 28
+    button "CALCULATE" as btnCalc at 160, 240, 140, 28
+    btnCalc.background = "#26a269"
+    btnCalc.color = "#ffffff"
+    btnCalc.font = "Monospace"
+    btnCalc.enabled = true
+    btnCalc.visible = true
+    btnReset.background = "#a51d2d"
+    btnReset.color = "#ffffff"
+    btnReset.font = "Monospace"
+    btnReset.enabled = true
+    btnReset.visible = true
+    lblCost.font = "Monospace"
+    lblCost.enabled = true
+    lblCost.visible = true
+    lblCost.color = "#f8e45c"
+    lblCost.fontsize = 12
+    lblCost.bold = true
+    lblMarkup.font = "Monospace"
+    lblMarkup.enabled = true
+    lblMarkup.visible = true
+    lblMarkup.color = "#f8e45c"
+    lblMarkup.fontsize = 12
+    lblMarkup.bold = true
+    lblProfit.font = "Monospace"
+    lblProfit.enabled = true
+    lblProfit.visible = true
+    lblProfit.color = "#f8e45c"
+    lblProfit.fontsize = 12
+    lblProfit.bold = true
+    lblMargin.font = "Monospace"
+    lblMargin.enabled = true
+    lblMargin.visible = true
+    lblMargin.color = "#f8e45c"
+    lblMargin.fontsize = 12
+    lblMargin.bold = true
+    lblPrice.font = "Monospace"
+    lblPrice.enabled = true
+    lblPrice.visible = true
+    lblPrice.color = "#f8e45c"
+    lblPrice.fontsize = 12
+    lblPrice.bold = true
+    txtCost.background = "#8ff0a4"
+    txtCost.color = "#000000"
+    txtCost.font = "Monospace"
+    txtCost.enabled = true
+    txtCost.visible = true
+    txtCost.fontsize = 12
+    txtCost.bold = true
+    txtMarkup.background = "#8ff0a4"
+    txtMarkup.color = "#000000"
+    txtMarkup.font = "Monospace"
+    txtMarkup.enabled = true
+    txtMarkup.visible = true
+    txtMarkup.fontsize = 12
+    txtMarkup.bold = true
+    txtProfit.background = "#8ff0a4"
+    txtProfit.color = "#000000"
+    txtProfit.font = "Monospace"
+    txtProfit.enabled = true
+    txtProfit.visible = true
+    txtProfit.fontsize = 12
+    txtProfit.bold = true
+    txtMargin.background = "#8ff0a4"
+    txtMargin.color = "#000000"
+    txtMargin.font = "Monospace"
+    txtMargin.enabled = true
+    txtMargin.visible = true
+    txtMargin.bold = true
+    txtMargin.fontsize = 12
+    txtPrice.background = "#8ff0a4"
+    txtPrice.color = "#000000"
+    txtPrice.font = "Monospace"
+    txtPrice.enabled = true
+    txtPrice.visible = true
+    txtPrice.bold = true
+    txtPrice.fontsize = 12
+    window.background = "#000092"
+    window.color = "#f8e45c"
+    window.font = "Monospace"
+
+    on click btnReset:
+        txtPrice.text = ""
+        txtMargin.text = ""
+        txtProfit.text = ""
+        txtMarkup.text = ""
+        txtCost.text = ""
+        
