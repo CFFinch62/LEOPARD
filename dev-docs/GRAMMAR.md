@@ -58,7 +58,7 @@ window "My App", 500, 400:
 
 `title, width, height` collapses the original's separate `window title` / `window size` sub-blocks into one header line.
 
-**A window may be empty** (added 2026-12-21, after v0.7.4). `window "My App", 500, 400:` with nothing under it is a complete program that shows an empty window. It is the only block that may have nothing in it; `if`, `while`, `function`, `on ...` and the rest still need at least one line. The reason is the IDE's designer: a window made there starts with no controls and the user builds everything on it, and deleting the last control must leave a program that still runs. Because an empty window is legal, lines meant for the window but left unindented get their own message: *the lines of a window must be indented under the window header*.
+**A window may be empty** (added 2026-12-21, v0.8.0). `window "My App", 500, 400:` with nothing under it is a complete program that shows an empty window. It is the only block that may have nothing in it; `if`, `while`, `function`, `on ...` and the rest still need at least one line. The reason is the IDE's designer: a window made there starts with no controls and the user builds everything on it, and deleting the last control must leave a program that still runs. Because an empty window is legal, lines meant for the window but left unindented get their own message: *the lines of a window must be indented under the window header*.
 
 Either shape may begin with `use` lines (§18), which bring in other files. A file brought in that way is always the second shape: a plain script, never a `window`.
 

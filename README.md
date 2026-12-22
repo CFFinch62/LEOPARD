@@ -11,12 +11,13 @@ application by **Brandon Watts** — this time a real language, with variables,
 expressions, control flow, functions, and lists, rather than a
 fixed-vocabulary state machine.
 
-**New in 0.7.0:** a [visual designer](#draw-your-window-the-designer) in the
-IDE, and [modules](#programs-in-more-than-one-file-modules), so a program can
-be split across files. 0.7.1 adds copy and paste of controls in the designer,
-0.7.2 an Align menu, 0.7.3 a tab-order editor, and 0.7.4 Front / back
-commands.
-The [v0.7.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.4)
+**New in 0.8.0:** a window may be empty, so a window made in the
+[visual designer](#draw-your-window-the-designer) starts with nothing on it;
+controls can be dragged from the toolbox; and colours, fonts, pictures and
+list items are chosen with pickers instead of typed. The 0.7 releases brought
+the designer itself and [modules](#programs-in-more-than-one-file-modules),
+which let a program be split across files.
+The [v0.8.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.0)
 has the latest release notes and the `.deb`; the
 [v0.7.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.0)
 describes the designer and modules.
@@ -74,11 +75,14 @@ used for serious work.
 The Leopard IDE has a visual designer. Press **Designer** on the toolbar (or
 `F7`) and a picture of your program's window opens beside the code.
 
+- **Start from an empty window** and build everything on it.
 - **Place controls.** Double-click a kind in the toolbox, drag it onto the
-  window, or click it and draw it on the window. Move and resize with the mouse or the arrow keys, on a 5-pixel grid.
-- **Set properties.** Name, caption, place, size, colour and more, in a table
-  under the toolbox. Renaming a control renames it everywhere the program
-  uses it.
+  window, or click it and draw it on the window. Move and resize with the
+  mouse or the arrow keys, on a 5-pixel grid.
+- **Set properties.** Name, caption, place, size, colours, font and more, in
+  a table under the toolbox, with a colour dialog, a font list and other
+  pickers where there is something to choose. Renaming a control renames it
+  everywhere the program uses it.
 - **Go to the code.** Double-click a button and the editor jumps to its
   `on click` handler, writing an empty one first if there is none.
 - **Build menus** in a menu editor.
@@ -138,11 +142,11 @@ program still has one window. See
 ## Installing
 
 On Debian, Ubuntu or Linux Mint, the quickest way is the `.deb` from the
-[v0.7.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.7.4),
+[v0.8.0 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.0),
 which installs the `leopard` command and the IDE:
 
 ```bash
-sudo dpkg -i leopard-lang_0.7.4-1_all.deb
+sudo dpkg -i leopard-lang_0.8.0-1_all.deb
 sudo apt-get install -f
 ```
 
