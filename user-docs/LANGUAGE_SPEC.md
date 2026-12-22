@@ -2,7 +2,7 @@
 
 # The Leopard Language — Complete Specification
 
-**Version covered:** 0.8.2 (matches `src/leopard_lang`, verified against source — not just
+**Version covered:** 0.8.3 (matches `src/leopard_lang`, verified against source — not just
 `../dev-docs/GRAMMAR.md`/`LANGUAGE_GUIDE.md` — as of 2026-09-14).
 
 This is the single reference for *everything* Leopard can do: every operator, every statement
