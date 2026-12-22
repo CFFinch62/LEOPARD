@@ -1,6 +1,6 @@
 # Leopard example programs
 
-Twenty-two complete, runnable programs, ordered as a curriculum — each one
+Twenty-three complete, runnable programs, ordered as a curriculum — each one
 introduces a specific part of the language, building on the ones before it.
 Open any of them in the Leopard IDE and click Run, or from a terminal:
 
@@ -35,6 +35,7 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 | 8 | [`controls_showcase.lep`](controls_showcase.lep) | Every control kind (textbox, textedit, label, button, bmpbutton, listbox, combobox, radiobutton, checkbox, groupbox) and most properties/events at once |
 | 9 | [`dialogs.lep`](dialogs.lep) | `notice`/`confirm`/`ask`, plus the file/color/font picker dialogs |
 | 10 | [`menus.lep`](menus.lep) | Full menu support: submenus, separators, a checkable item |
+| 10b | [`price-calc.lep`](price-calc.lep) | A form laid out in the visual designer: five labelled textboxes and two buttons, styled with `.background`, `.color`, `.font`, `.fontsize` and `.bold` on the controls and on the window itself. Reset clears the boxes; Calculate has no handler yet, so it is a window to finish — a place to practise writing an `on click` |
 
 ## Part 3 — Graphics and text controls
 
