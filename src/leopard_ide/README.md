@@ -49,17 +49,45 @@ via **Help → IDE Guide**.
 
 **The IDE itself:**
 ```bash
-source .venv/bin/activate
-python build_ide.py
+python build_ide.py        # python3 on Linux and macOS
 ```
 (from the repository root — `build_ide.py` lives there, not in this
-directory). Produces a self-contained app in `dist/LeopardIDE/` via
+directory). Produces a self-contained app for the OS it is run on, via
 PyInstaller, bundling `leopard-icon.svg` and `user-docs/` alongside this
-package and `leopard_lang`. This is a separate, optional distribution path
-from the Debian package (`packaging/stage.sh` + `dpkg-deb`, see
+package and `leopard_lang`. PyInstaller cannot cross-compile, so run it on
+each OS you want a build for; each one builds into its own folder, so a
+source tree shared between computers can hold all three at once:
+
+| OS | Result |
+|----|--------|
+| Linux | `dist/linux/LeopardIDE/LeopardIDE` |
+| macOS | `dist/macos/LeopardIDE.app` |
+| Windows | `dist\windows\LeopardIDE\LeopardIDE.exe` |
+
+The result is the whole folder (or `.app`), not only the program inside it.
+
+It needs PyInstaller and PyQt6 for the Python that runs it
+(`pip install -e ".[gui,build]"`). A virtual environment only works on the
+OS that made it, so give each OS its own — the script finds and uses
+`.venv-linux`, `.venv-macos` or `.venv-windows` (then `.venv`, `venv`) by
+itself, and ignores one made on another computer:
+
+```bash
+python -m venv .venv-windows          # or .venv-linux, .venv-macos
+.venv-windows\Scripts\activate        # source .venv-linux/bin/activate
+pip install -e ".[gui,build]"
+python build_ide.py
+```
+
+On macOS, `python3 build_ide.py --universal2` builds one app for both Intel
+and Apple silicon (it needs a universal2 Python, such as python.org's).
+
+This is a separate, optional distribution path from the Debian package
+(`packaging/stage.sh` + `dpkg-deb`, see
 [`../../packaging/README.md`](../../packaging/README.md)) — most users on
-Linux Mint should just use the `.deb`; this is for a standalone executable
-on another OS, or outside apt.
+Linux Mint should just use the `.deb`; this is for Windows, macOS, or a
+Linux without apt. The packaged IDE runs programs but cannot compile them
+(the **Build** button needs Python; it says so when clicked).
 
 **A Leopard program you've written:** click the **Build** toolbar button (or
 run `leopard build script.lep` from the command line, outside the IDE) to

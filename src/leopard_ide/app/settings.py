@@ -4,14 +4,37 @@ Handles loading, saving, and managing user preferences.
 """
 
 import json
+import os
+import sys
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from typing import List
 
 
 def get_config_dir() -> Path:
-    """Get the configuration directory for Leopard IDE"""
-    config_dir = Path.home() / ".config" / "leopard_ide"
+    """The folder Leopard IDE keeps its settings in — where each OS expects an
+    application's settings to be:
+
+    - Windows: %APPDATA%\\LeopardIDE
+    - macOS:   ~/Library/Application Support/LeopardIDE
+    - Linux:   $XDG_CONFIG_HOME/leopard_ide (~/.config/leopard_ide)
+
+    LEOPARD_IDE_CONFIG_DIR, if set, names the folder outright (the tests use it).
+    """
+    override = os.environ.get("LEOPARD_IDE_CONFIG_DIR")
+    legacy = Path.home() / ".config" / "leopard_ide"  # where every OS kept them before
+    if override:
+        config_dir = Path(override)
+    elif sys.platform == "win32":
+        roaming = os.environ.get("APPDATA")
+        config_dir = (Path(roaming) if roaming else Path.home() / "AppData" / "Roaming") / "LeopardIDE"
+    elif sys.platform == "darwin":
+        config_dir = Path.home() / "Library" / "Application Support" / "LeopardIDE"
+    else:
+        xdg = os.environ.get("XDG_CONFIG_HOME")
+        config_dir = (Path(xdg) if xdg else Path.home() / ".config") / "leopard_ide"
+    if not override and not config_dir.exists() and (legacy / "settings.json").exists():
+        return legacy  # settings saved by an earlier version: keep using them
     config_dir.mkdir(parents=True, exist_ok=True)
     return config_dir
 

@@ -1,0 +1,10 @@
+# The same working tree is used from Linux, macOS and Windows. Text files keep
+# Unix line endings on all three: a shell script or a Debian maintainer script
+# checked out with Windows line endings does not run.
+* text=auto eol=lf
+*.deb binary
+*.png binary
+*.ico binary
+*.wav binary
+# The original 2013 program is kept byte for byte as it was distributed.
+original[[:space:]]-source/** -text

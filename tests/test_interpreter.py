@@ -410,13 +410,13 @@ def test_date_and_time_return_strings():
 
 
 def test_file_roundtrip(tmp_path: pathlib.Path):
-    path = str(tmp_path / "notes.txt")
+    path = (tmp_path / "notes.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     src = f'write_file("{path}", "hello")\nappend_file("{path}", " world")\ncontent = read_file("{path}")\n'
     assert value_of(src, "content") == "hello world"
 
 
 def test_file_exists(tmp_path: pathlib.Path):
-    path = str(tmp_path / "exists.txt")
+    path = (tmp_path / "exists.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     src = f'before = file_exists("{path}")\nwrite_file("{path}", "x")\nafter = file_exists("{path}")\n'
     interp = run(src)
     assert interp.globals.values["before"] is False
@@ -424,19 +424,19 @@ def test_file_exists(tmp_path: pathlib.Path):
 
 
 def test_delete_file(tmp_path: pathlib.Path):
-    path = str(tmp_path / "gone.txt")
+    path = (tmp_path / "gone.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     src = f'write_file("{path}", "x")\ndelete_file("{path}")\nstill_there = file_exists("{path}")\n'
     assert value_of(src, "still_there") is False
 
 
 def test_read_missing_file_is_error(tmp_path: pathlib.Path):
-    path = str(tmp_path / "missing.txt")
+    path = (tmp_path / "missing.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     with pytest.raises(LeopardRuntimeError, match="does not exist"):
         run(f'x = read_file("{path}")\n')
 
 
 def test_make_and_remove_dir(tmp_path: pathlib.Path):
-    path = str(tmp_path / "newdir")
+    path = (tmp_path / "newdir").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     src = f'make_dir("{path}")\nexisted = file_exists("{path}")\n'
     # file_exists is file-only, so a bare make_dir + remove_dir just needs to not error
     run(src)

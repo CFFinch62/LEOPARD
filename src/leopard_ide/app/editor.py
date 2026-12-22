@@ -14,6 +14,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
+from leopard_ide.app.fonts import code_font
 from leopard_ide.app.themes import SyntaxColors
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ class CodeEditor(QPlainTextEdit):
         self._highlight_line_enabled = True
         self._auto_indent_enabled = True
 
-        font = QFont("JetBrains Mono", 11)
+        font = code_font("JetBrains Mono", 11)
         self.setFont(font)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setTabStopDistance(4 * QFontMetrics(font).horizontalAdvance(" "))
@@ -76,7 +77,7 @@ class CodeEditor(QPlainTextEdit):
 
     def apply_settings(self, settings) -> None:
         """Apply an app.settings.EditorSettings to this editor instance."""
-        font = QFont(settings.font_family, settings.font_size)
+        font = code_font(settings.font_family, settings.font_size)
         self.setFont(font)
         self._tab_width = settings.tab_width
         self.setTabStopDistance(settings.tab_width * QFontMetrics(font).horizontalAdvance(" "))

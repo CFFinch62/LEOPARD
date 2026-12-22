@@ -8,6 +8,16 @@ from leopard_ide.app.main_window import MainWindow
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        # Without its own ID, Windows files a Python-run IDE under python.exe on the
+        # taskbar — Python's icon, grouped with every other Python program.
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LeopardIDE.LeopardIDE")
+        except (AttributeError, OSError):
+            pass
+
     app = QApplication(sys.argv)
     app.setApplicationName("Leopard IDE")
     app.setOrganizationName("LeopardIDE")

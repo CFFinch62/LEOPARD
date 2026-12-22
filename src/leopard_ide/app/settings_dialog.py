@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
 
+from leopard_ide.app.fonts import resolved_family
 from leopard_ide.app.settings import SettingsManager
 from leopard_ide.app.themes import ThemeManager
 
@@ -218,7 +219,7 @@ class SettingsDialog(QDialog):
     def _load_current_settings(self) -> None:
         s = self.settings_manager.settings
 
-        self.font_family_input.setCurrentText(s.editor.font_family)
+        self.font_family_input.setCurrentText(resolved_family(s.editor.font_family))
         self.font_size_spin.setValue(s.editor.font_size)
         self.tab_width_spin.setValue(s.editor.tab_width)
         self.word_wrap_check.setChecked(s.editor.word_wrap)
@@ -226,7 +227,7 @@ class SettingsDialog(QDialog):
         self.highlight_line_check.setChecked(s.editor.highlight_current_line)
         self.auto_indent_check.setChecked(s.editor.auto_indent)
 
-        self.console_font_input.setCurrentText(s.terminal.font_family)
+        self.console_font_input.setCurrentText(resolved_family(s.terminal.font_family))
         self.console_font_size_spin.setValue(s.terminal.font_size)
         self._console_fg_override = s.terminal.foreground_color
         self._console_bg_override = s.terminal.background_color

@@ -1654,7 +1654,11 @@ def test_selected_is_chosen_from_the_controls_own_items(designer):
     assert not isinstance(cell(panel, "prop:selected")[1], QComboBox)
 
 
-def test_serial_settings_are_chosen_from_the_values_the_port_accepts(designer):
+def test_serial_settings_are_chosen_from_the_values_the_port_accepts(designer, monkeypatch):
+    from leopard_lang.gui import components
+
+    # A computer need not have a serial port at all (a Windows PC with nothing plugged in has none).
+    monkeypatch.setattr(components, "list_serial_ports", lambda: ["/dev/ttyUSB0"])
     panel, editor = choosing(designer, "gps")
 
     def options(key):

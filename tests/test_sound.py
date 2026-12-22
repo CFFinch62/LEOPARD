@@ -42,7 +42,7 @@ def test_wav(tmp_path_factory) -> str:
         for i in range(n_frames):
             value = int(32767 * 0.3 * math.sin(2 * math.pi * freq * i / framerate))
             f.writeframesraw(struct.pack("<h", value))
-    return str(path)
+    return path.as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
 
 
 def build(qapp, body: str):

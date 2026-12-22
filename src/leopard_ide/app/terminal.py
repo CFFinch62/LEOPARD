@@ -1,6 +1,8 @@
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+
+from leopard_ide.app.fonts import code_font
 
 
 class TerminalPane(QWidget):
@@ -25,7 +27,7 @@ class TerminalPane(QWidget):
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
         self.output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.output.setFont(QFont("JetBrains Mono", 10))
+        self.output.setFont(code_font("JetBrains Mono", 10))
         layout.addWidget(self.output, stretch=1)
 
         self.input_line = QLineEdit()
@@ -36,7 +38,7 @@ class TerminalPane(QWidget):
 
     def apply_settings(self, settings) -> None:
         """Apply an app.settings.TerminalSettings to this console pane."""
-        font = QFont(settings.font_family, settings.font_size)
+        font = code_font(settings.font_family, settings.font_size)
         self.output.setFont(font)
         self.input_line.setFont(font)
         self._fg_override = settings.foreground_color

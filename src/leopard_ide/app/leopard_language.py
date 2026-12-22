@@ -218,7 +218,8 @@ class LeopardLanguageProvider(LanguageProvider):
         except ImportError:
             terminal.write("Compiling needs the 'build' extra: pip install -e '.[build]'\n")
             return
-        if importlib.util.find_spec("PyInstaller") is None:
+        # A packaged IDE cannot build: its `sys.executable` is the IDE itself, not a Python.
+        if getattr(sys, "frozen", False) or importlib.util.find_spec("PyInstaller") is None:
             terminal.write(f"{pyinstaller_missing_message()}\n")
             return
 

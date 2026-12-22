@@ -81,7 +81,12 @@ class _LineScanner:
                     raise LeopardSyntaxError(self.line, "unterminated string literal")
                 esc = self.text[self.pos]
                 if esc not in _ESCAPES:
-                    raise LeopardSyntaxError(self.line, f"unknown string escape '\\{esc}'")
+                    # Most often a Windows path typed as it is shown: "C:\Users\...".
+                    raise LeopardSyntaxError(
+                        self.line,
+                        f"unknown string escape '\\{esc}' (for a backslash itself write \\\\; "
+                        "in a file path, / works on every computer)",
+                    )
                 chars.append(_ESCAPES[esc])
                 self.pos += 1
                 continue

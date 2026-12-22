@@ -50,7 +50,7 @@ the interpreter, lexer, parser, and GUI runtime source directly, not by trusting
 | Thing | Rule |
 |---|---|
 | Comments | `# to end of line` |
-| Strings | double-quoted only: `"hello"`. Escapes: `\n` newline, `\r` carriage return, `\t` tab, `\"` quote, `\\` backslash |
+| Strings | double-quoted only: `"hello"`. Escapes: `\n` newline, `\r` carriage return, `\t` tab, `\"` quote, `\\` backslash. Any other `\` is an error, so write a Windows path as `"C:/Users/me/notes.txt"` (a `/` works on every OS) or `"C:\\Users\\me\\notes.txt"` |
 | Numbers | `42`, `3.14` — one numeric type, int/float handled transparently |
 | Booleans | `true`, `false` (lowercase) |
 | Identifiers | letters, digits, `_`; case-sensitive |

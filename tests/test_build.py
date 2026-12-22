@@ -201,7 +201,7 @@ def test_real_bare_script_compiles_and_runs_standalone(tmp_path):
         "    else:\n"
         "        return n * factorial(n - 1)\n"
         "\n"
-        f'write_file("{output_path}", str(factorial(6)))\n'
+        f'write_file("{output_path.as_posix()}", str(factorial(6)))\n'
     )
     exe_path = compile_program(source, "factorial_test", tmp_path)
     assert exe_path.exists()

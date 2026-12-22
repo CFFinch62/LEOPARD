@@ -182,11 +182,21 @@ def _loader_for(source_dir: Optional[Path]) -> Optional[ModuleLoader]:
 
 
 def pyinstaller_missing_message() -> str:
-    return (
+    if getattr(sys, "frozen", False):
+        # A packaged (PyInstaller) copy has no Python of its own to install into,
+        # and `sys.executable` is the packaged program itself.
+        return (
+            "Compiling isn't available in this packaged copy of Leopard: it needs Python.\n"
+            'Install Leopard from its source folder with Python (pip install -e ".[gui,build]"), '
+            "then run: leopard build yourprogram.lep"
+        )
+    message = (
         f"Compiling needs PyInstaller, which isn't installed for {sys.executable}.\n"
-        f"Install it with: {sys.executable} -m pip install --user pyinstaller\n"
-        "(on Debian/Ubuntu/Mint system Python, add --break-system-packages)"
+        f'Install it with: "{sys.executable}" -m pip install --user pyinstaller'
     )
+    if sys.platform.startswith("linux"):
+        message += "\n(on Debian/Ubuntu/Mint system Python, add --break-system-packages)"
+    return message
 
 
 def compile_program(source: str, name: str, output_dir: Path, source_dir: Optional[Path] = None) -> Path:

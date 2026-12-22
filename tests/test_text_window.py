@@ -67,7 +67,7 @@ def test_on_change_page_runs_handler(qapp):
 
 
 def test_on_close_writes_page_text_to_file(qapp, tmp_path):
-    path = str(tmp_path / "notes.txt")
+    path = (tmp_path / "notes.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     window, page = build(
         qapp,
         f'    on close:\n        write_file("{path}", page.text)\n',
@@ -115,7 +115,7 @@ def test_grammar_section_11_example_end_to_end(qapp, tmp_path):
     # The raw §11 example references `wordCountLabel` without declaring it (same
     # kind of illustrative gap as §8's menu example) — declared here so the whole
     # thing is a complete, runnable program.
-    path = str(tmp_path / "notes.txt")
+    path = (tmp_path / "notes.txt").as_posix()  # forward slashes: a backslash starts an escape in a Leopard string
     source = (
         'window "Notes", 600, 400:\n'
         "\n"
