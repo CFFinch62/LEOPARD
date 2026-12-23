@@ -203,9 +203,10 @@ folder beside it.
 
 ### macOS
 
-The quickest way is `LeopardIDE-0.8.4-macos-x64.zip` from the
-[v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4).
-Unzip it and move `LeopardIDE.app` to your Applications folder — no Python
+The quickest way is a zip from the
+[v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4):
+`LeopardIDE-0.8.4-macos-arm64.zip` for a Mac with Apple silicon (M1 and
+later), or `LeopardIDE-0.8.4-macos-x64.zip` for an Intel Mac. Unzip it and move `LeopardIDE.app` to your Applications folder — no Python
 needed.
 
 - It is the [IDE](#the-leopard-ide): it writes and runs Leopard programs, with
@@ -216,8 +217,9 @@ needed.
   refuses to open it the first time. Choose **Done**, then open **System
   Settings > Privacy & Security**, scroll to the message about LeopardIDE, and
   choose **Open Anyway**. This is needed once.
-- It is an Intel build and needs macOS 14.4 or later. An Apple-silicon Mac
-  runs it with Rosetta 2, which macOS offers to install.
+- Both need macOS 14.4 or later. **About This Mac** in the Apple menu says
+  which processor a Mac has. The Intel build also runs on Apple silicon, with
+  Rosetta 2.
 
 ### From source (Linux, macOS or Windows)
 
