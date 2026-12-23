@@ -116,7 +116,7 @@ to do but never did.
   numbers, comments, operators, and `.property` access, each its own color.
 
 ## Examples
-[`../../examples/`](../../examples/) has twenty-three complete, runnable programs
+[`../../examples/`](../../examples/) has twenty-four complete, runnable programs
 arranged as a full curriculum — from bare-script fundamentals (variables,
 control flow, functions, lists, file I/O, modules — no window at all) through
 windows and controls (dialogs, menus, turtle graphics, text areas, sound) to

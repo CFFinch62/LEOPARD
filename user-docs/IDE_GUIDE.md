@@ -315,7 +315,7 @@ Internal links between the three documents resolve in place; an external
 - `LANGUAGE_GUIDE.md` — a tutorial through the Leopard language itself, with
   every example runnable straight from this IDE.
 - `LANGUAGE_SPEC.md` — the complete, flat language reference.
-- **[examples/](../examples/)** — twenty-three sample programs, from bare-script
+- **[examples/](../examples/)** — twenty-four sample programs, from bare-script
   fundamentals and modules through every window kind, graphics, sound, and
   serial ports and networking, to the capstone projects. Open any of them
   here and click Run.

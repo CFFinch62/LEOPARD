@@ -273,7 +273,7 @@ error inside a file brought in with `use` is marked in that file.
   things are the way they are), rather than a flat reference.
 - **[user-docs/IDE_GUIDE.md](user-docs/IDE_GUIDE.md)** — a tour of the Leopard
   IDE itself (below), for when you're ready to move past a plain text editor.
-- **[examples/](examples/)** — twenty-three sample programs, from bare-script
+- **[examples/](examples/)** — twenty-four sample programs, from bare-script
   fundamentals and modules through every window kind, graphics, sound, and serial ports and
   networking, ending with the Leopard Instruments display above. See that
   folder's own README for the full, ordered list.

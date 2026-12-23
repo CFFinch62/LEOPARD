@@ -802,7 +802,7 @@ with one click: the **Build** toolbar button.
 
 - `LANGUAGE_SPEC.md` — the complete, precise language spec (every operator, every
   keyword, every builtin, with the exact rules).
-- **[Example curriculum](../examples/)** — twenty-three complete programs, one for
+- **[Example curriculum](../examples/)** — twenty-four complete programs, one for
   each major area covered above.
 - `IDE_GUIDE.md` — a full tour of the Leopard IDE itself, if you'd rather
   write in that than a plain text editor.

@@ -1,0 +1,125 @@
+# Gradebook: a window program split across several files, like the price
+# calculator (price-calc.lep), going a few steps further.
+#
+# Type a name and a score and press ADD. Click a student in the list to put
+# them back in the boxes; change the score and press ADD again to update it.
+# SAVE and OPEN keep a class in a text file (gradebook/sample_class.txt is
+# one to try).
+#
+# This file holds the window, its controls and its event handlers. The rest
+# is in the gradebook folder:
+#
+#   grades.lep      grading rules and statistics: scores in, answers out
+#   roster.lep      the class itself, kept between clicks: a module with state
+#   storage.lep     saving a class to a file and reading one back
+#
+# and one file is borrowed from the price calculator, unchanged:
+#
+#   price_calc/form_tools.lep   clearing, reading and filling a list of controls
+#
+# What's new since the price calculator:
+#
+# - A module that keeps something. The class lives in roster.lep, and only
+#   roster.lep's own functions can change it. This file asks it to.
+# - A module that uses a module. roster.lep and storage.lep both use
+#   grades.lep, as this file does; it is loaded once and shared.
+# - One module serving two programs. form_tools.lep works for labels as
+#   well as textboxes (it only sets .text), so it fills the statistics here.
+
+use "gradebook/grades.lep"
+use "gradebook/roster.lep"
+use "gradebook/storage.lep"
+use "price_calc/form_tools.lep" as form
+
+window "Leopard Gradebook", 540, 420:
+    label "NAME" as lblName at 20, 20, 50, 24
+    textbox as txtName at 75, 20, 200, 26
+    label "SCORE" as lblScore at 290, 20, 55, 24
+    textbox as txtScore at 350, 20, 70, 26
+    button "ADD" as btnAdd at 435, 20, 85, 28
+    listbox as lstStudents at 20, 60, 330, 270
+    label "STUDENTS  0" as lblCount at 365, 60, 160, 24
+    label "AVERAGE   -" as lblAverage at 365, 90, 160, 24
+    label "HIGHEST   -" as lblHigh at 365, 120, 160, 24
+    label "LOWEST    -" as lblLow at 365, 150, 160, 24
+    label "" as lblSpread at 20, 336, 500, 24
+    button "REMOVE" as btnRemove at 20, 372, 95, 28
+    button "CLEAR ALL" as btnClear at 125, 372, 110, 28
+    button "OPEN..." as btnOpen at 330, 372, 90, 28
+    button "SAVE..." as btnSave at 430, 372, 90, 28
+    window.background = "#1e3a2f"
+    window.color = "#f6f5f4"
+    window.font = "Monospace"
+    window.fontsize = 11
+    lstStudents.background = "#f6f5f4"
+    lstStudents.color = "#000000"
+    txtName.background = "#f6f5f4"
+    txtName.color = "#000000"
+    txtScore.background = "#f6f5f4"
+    txtScore.color = "#000000"
+    btnAdd.background = "#26a269"
+    btnAdd.color = "#ffffff"
+    btnRemove.background = "#a51d2d"
+    btnRemove.color = "#ffffff"
+    btnClear.background = "#a51d2d"
+    btnClear.color = "#ffffff"
+    lblCount.bold = true
+    lblSpread.color = "#f8e45c"
+    lblSpread.bold = true
+
+    # The labels that show statistics, in the order grades.summary() gives
+    # its lines. Variables set here are seen by every handler below.
+    stat_labels = [lblCount, lblAverage, lblHigh, lblLow, lblSpread]
+
+    # Shows the class as it is now: the list and the statistics.
+    function refresh():
+        lstStudents.items = roster.lines()
+        form.show(stat_labels, grades.summary(roster.scores()))
+
+    refresh()
+
+    on click btnAdd:
+        entry = grades.check_entry(txtName.text, txtScore.text)
+        if entry[1] <> "":
+            notice entry[1]
+        else:
+            roster.add_or_update(entry[2], entry[3])
+            refresh()
+            form.clear_boxes([txtName, txtScore])
+
+    on select lstStudents:
+        row = lstStudents.selected
+        if row > 0:
+            student = roster.row_at(row)
+            txtName.text = student[1]
+            txtScore.text = grades.shown(student[2])
+
+    on click btnRemove:
+        row = lstStudents.selected
+        if row = 0:
+            notice "Click a student in the list first."
+        else:
+            roster.remove_row(row)
+            refresh()
+            form.clear_boxes([txtName, txtScore])
+
+    on click btnClear:
+        if roster.count() > 0:
+            if confirm("Remove every student?"):
+                roster.clear_all()
+                refresh()
+
+    on click btnOpen:
+        path = open_file_dialog()
+        if path <> "":
+            loaded = storage.load(path)
+            if loaded[1] <> "":
+                notice loaded[1]
+            else:
+                roster.replace_all(loaded[2])
+                refresh()
+
+    on click btnSave:
+        path = save_file_dialog()
+        if path <> "":
+            storage.save(path, roster.all_students())

@@ -1,0 +1,76 @@
+# Grading rules and class statistics. Like pricing.lep in the price
+# calculator, this file keeps nothing and touches no controls: scores go in,
+# answers come out. roster.lep and storage.lep use it as well as the main
+# program; a module is loaded once however many files use it.
+
+function letter(score):
+    if score >= 90:
+        return "A"
+    elseif score >= 80:
+        return "B"
+    elseif score >= 70:
+        return "C"
+    elseif score >= 60:
+        return "D"
+    return "F"
+
+# A score as text, to one decimal place at most: 92 -> "92", 84.25 -> "84.3".
+function shown(score):
+    return str(round(score, 1))
+
+# true for 92, 87.5 or .5. num() stops the program on anything that isn't a
+# number, and there is no catching that, so check first.
+function looks_like_number(s):
+    if s = "":
+        return false
+    digits = 0
+    points = 0
+    for i = 1 to s.length:
+        ch = s[i]
+        if ch = ".":
+            points = points + 1
+        elseif contains("0123456789", ch):
+            digits = digits + 1
+        else:
+            return false
+    return digits > 0 and points <= 1
+
+# Checks a typed name and score. Returns [problem, name, score]: the problem
+# is "" when both are fine, and a message to show when they aren't.
+function check_entry(name_typed, score_typed):
+    name = trim(name_typed)
+    typed = trim(score_typed)
+    if name = "":
+        return ["Type the student's name.", "", 0]
+    if contains(name, "\t"):
+        return ["A name can't contain a tab.", "", 0]
+    if not looks_like_number(typed):
+        return ["\"" & typed & "\" is not a score. Type a number from 0 to 100.", "", 0]
+    score = num(typed)
+    if score > 100:
+        return ["A score can't be more than 100.", "", 0]
+    return ["", name, score]
+
+function average(scores):
+    if scores.length = 0:
+        return 0
+    return sum(scores) / scores.length
+
+# How many of each letter: "A 2   B 1   C 0   D 0   F 1".
+function spread(scores):
+    parts = []
+    for grade in ["A", "B", "C", "D", "F"]:
+        n = 0
+        for score in scores:
+            if letter(score) = grade:
+                n = n + 1
+        parts.add(grade & " " & str(n))
+    return join(parts, "   ")
+
+# The five lines of statistics the window shows, in its order:
+# count, average, highest, lowest, spread.
+function summary(scores):
+    if scores.length = 0:
+        return ["STUDENTS  0", "AVERAGE   -", "HIGHEST   -", "LOWEST    -", spread(scores)]
+    avg = average(scores)
+    return ["STUDENTS  " & str(scores.length), "AVERAGE   " & shown(avg) & " (" & letter(avg) & ")", "HIGHEST   " & shown(max(scores)), "LOWEST    " & shown(min(scores)), spread(scores)]

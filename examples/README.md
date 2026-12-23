@@ -1,6 +1,6 @@
 # Leopard example programs
 
-Twenty-three complete, runnable programs, ordered as a curriculum — each one
+Twenty-four complete, runnable programs, ordered as a curriculum — each one
 introduces a specific part of the language, building on the ones before it.
 Open any of them in the Leopard IDE and click Run, or from a terminal:
 
@@ -36,6 +36,7 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 | 9 | [`dialogs.lep`](dialogs.lep) | `notice`/`confirm`/`ask`, plus the file/color/font picker dialogs |
 | 10 | [`menus.lep`](menus.lep) | Full menu support: submenus, separators, a checkable item |
 | 10b | [`price-calc.lep`](price-calc.lep) | A form laid out in the visual designer, with its work split across modules: fill in any two of price, margin, profit, markup and cost and the rest are worked out. The window file holds only controls and short event handlers; [`price_calc/`](price_calc/) holds the helpers it `use`s — `pricing.lep` (pure arithmetic), `money.lep` (checking typed text, formatting numbers) and `form_tools.lep` (shows how a module acts on controls: the window passes them in as a list) |
+| 10c | [`gradebook.lep`](gradebook.lep) | The next step after the price calculator: names and scores in a listbox, with class statistics, saved to and opened from a text file. [`gradebook/`](gradebook/) holds a module that keeps state between clicks (`roster.lep`, which keeps the class inside a one-item list because a function can't reassign a top-level variable), a pure module two other modules use (`grades.lep`), and file saving and loading (`storage.lep`). It also reuses `price_calc/form_tools.lep` unchanged, to fill labels as well as textboxes; `gradebook/sample_class.txt` is a class to open |
 
 ## Part 3 — Graphics and text controls
 

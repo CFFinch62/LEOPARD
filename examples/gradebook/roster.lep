@@ -1,0 +1,66 @@
+# The class: every student's name and score, kept between clicks.
+#
+# A module's top-level variables can only be changed by its own functions,
+# and even those can't give one a new value with `=` (an assignment inside a
+# function only ever makes a variable of that call). What a function CAN do
+# is change what's inside a list. So the class lives inside a one-item list:
+# roster[1] is the list of students, and each student is [name, score].
+# Replacing roster[1] is changing an item of that list, which is allowed.
+#
+# This file also shows a module using another module.
+
+use "grades.lep"
+
+roster = [[]]
+
+# Adds a student, or changes the score of one already in the class.
+function add_or_update(name, score):
+    for student in roster[1]:
+        if lower(student[1]) = lower(name):
+            student[2] = score
+            return
+    roster[1].add([name, score])
+
+function remove_row(row):
+    roster[1] = remove_at(roster[1], row)
+
+function clear_all():
+    roster[1] = []
+
+function replace_all(students):
+    roster[1] = students
+
+function count():
+    return roster[1].length
+
+# [name, score] for the student shown on the given row of the list.
+function row_at(row):
+    return roster[1][row]
+
+function all_students():
+    return roster[1]
+
+function scores():
+    found = []
+    for student in roster[1]:
+        found.add(student[2])
+    return found
+
+# One line of text per student, lined up in columns for the listbox.
+function lines():
+    shown_lines = []
+    for student in roster[1]:
+        score = grades.shown(student[2])
+        shown_lines.add(pad(student[1], 22) & pad_left(score, 6) & "   " & grades.letter(student[2]))
+    return shown_lines
+
+function pad(s, width):
+    s = left(s, width)
+    while s.length < width:
+        s = s & " "
+    return s
+
+function pad_left(s, width):
+    while s.length < width:
+        s = " " & s
+    return s

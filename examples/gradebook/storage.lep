@@ -1,0 +1,35 @@
+# Saving a class to a file and reading one back. One student per line:
+# the name, a tab, the score. Any text editor can read or write the file.
+#
+# This file doesn't know about roster.lep: it is handed a list of students
+# to save, and hands back the list it read. The main program puts them in
+# the roster. Keeping the two apart means either could be used without the
+# other.
+
+use "grades.lep"
+
+function save(path, students):
+    lines = []
+    for student in students:
+        lines.add(student[1] & "\t" & str(student[2]))
+    write_file(path, join(lines, "\n") & "\n")
+
+# Returns [problem, students]. The problem is "" when the whole file was
+# read, and says which line is wrong when it wasn't; then nothing is loaded.
+function load(path):
+    if not file_exists(path):
+        return ["There is no file at " & path & ".", []]
+    students = []
+    line_number = 0
+    for line in split(read_file(path), "\n"):
+        line_number = line_number + 1
+        line = replace(line, "\r", "")
+        if trim(line) <> "":
+            fields = split(line, "\t")
+            if fields.length <> 2:
+                return ["Line " & str(line_number) & " should be a name, a tab and a score.", []]
+            check = grades.check_entry(fields[1], fields[2])
+            if check[1] <> "":
+                return ["Line " & str(line_number) & ": " & check[1], []]
+            students.add([check[2], check[3]])
+    return ["", students]

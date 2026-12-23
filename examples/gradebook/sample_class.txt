@@ -1,0 +1,8 @@
+Ada Lovelace	96
+Alan Turing	91.5
+Grace Hopper	88
+Katherine Johnson	94
+Charles Babbage	73
+Edsger Dijkstra	81
+Barbara Liskov	67
+Ken Thompson	58
