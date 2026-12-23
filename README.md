@@ -18,7 +18,7 @@ list items are chosen with pickers instead of typed. The 0.7 releases brought
 the designer itself and [modules](#programs-in-more-than-one-file-modules),
 which let a program be split across files.
 The [v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4)
-has the latest `.deb` and a Windows build of the IDE (it adds `.bold`, `.italic` and `.underline`, which the
+has the latest `.deb` and Windows and macOS builds of the IDE (it adds `.bold`, `.italic` and `.underline`, which the
 designer offers under `fontsize`); the
 [v0.8.3 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.3)
 saves a program typed without an extension as a `.lep` file; the
@@ -180,7 +180,7 @@ chmod +x LeopardIDE-0.8.4-x86_64.AppImage
 ```
 
 It needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer).
-Like the Windows build it is the IDE only: for the `leopard` command, or to
+Like the Windows and macOS builds it is the IDE only: for the `leopard` command, or to
 compile a program, use a package above or install from source.
 
 ### Windows
@@ -200,6 +200,24 @@ folder beside it.
 - In a Leopard program, write a file path with `/`
   (`"C:/Users/me/notes.txt"`) or doubled backslashes
   (`"C:\\Users\\me\\notes.txt"`): a single `\` starts an escape.
+
+### macOS
+
+The quickest way is `LeopardIDE-0.8.4-macos-x64.zip` from the
+[v0.8.4 release](https://github.com/CFFinch62/LEOPARD/releases/tag/v0.8.4).
+Unzip it and move `LeopardIDE.app` to your Applications folder — no Python
+needed.
+
+- It is the [IDE](#the-leopard-ide): it writes and runs Leopard programs, with
+  the designer and the built-in guides. For the `leopard` command, or to
+  compile a program to an app (`leopard build`, the IDE's **Build** button),
+  install from source instead, as below.
+- The app is not signed with an Apple developer ID or notarized, so macOS
+  refuses to open it the first time. Choose **Done**, then open **System
+  Settings > Privacy & Security**, scroll to the message about LeopardIDE, and
+  choose **Open Anyway**. This is needed once.
+- It is an Intel build and needs macOS 14.4 or later. An Apple-silicon Mac
+  runs it with Rosetta 2, which macOS offers to install.
 
 ### From source (Linux, macOS or Windows)
 
