@@ -1,0 +1,114 @@
+# Asking the questions that make a shape. Leopard's dialogs each do one
+# thing (ask, confirm, color_dialog), so a shape is built one question at a
+# time. A module may use the dialogs just as the window can.
+#
+# Every function here hands back "" (or an empty list) when a question is
+# cancelled, so the window knows nothing should be drawn.
+
+use "numbers.lep"
+
+# Asks for a number until one is typed, or the question is cancelled. The
+# answer comes back as the typed text, since a shape keeps some numbers
+# inside its content text; num() turns it into a number where one is needed.
+function ask_at_least(prompt, lowest):
+    while true:
+        typed = trim(ask(prompt))
+        if typed = "":
+            return ""
+        if not numbers.looks_like_number(typed):
+            notice "\"" & typed & "\" isn't a number."
+        elseif num(typed) < lowest:
+            notice "That needs to be at least " & str(lowest) & "."
+        else:
+            return typed
+
+function ask_number(prompt):
+    return ask_at_least(prompt, -100000)
+
+# "" for no border (the shape's own color), the chosen color otherwise.
+# "cancel" if the border's color picker was cancelled.
+function ask_border():
+    if not confirm("Add a border?"):
+        return ""
+    chosen = color_dialog()
+    if chosen = "":
+        return "cancel"
+    return chosen
+
+# Asks everything a shape of this kind needs. Returns the shape,
+# [kind, x, y, size, color, content], or [] if any question was cancelled.
+function ask_shape(kind):
+    content = ""
+    if kind = "text":
+        content = ask("Text to add:")
+        if content = "":
+            return []
+        if contains(content, "|"):
+            notice "Text can't contain \"|\": the picture file uses it to separate a shape's parts."
+            return []
+
+    x_text = ask_number("X position (0-460):")
+    if x_text = "":
+        return []
+    y_text = ask_number("Y position (0-410):")
+    if y_text = "":
+        return []
+
+    sz = 0
+    if kind = "line":
+        sz_text = ask_at_least("Length:", 1)
+        if sz_text = "":
+            return []
+        angle_text = ask_number("Angle in degrees (0 = straight up, 90 = right):")
+        if angle_text = "":
+            return []
+        thick_text = ask_at_least("Thickness in pixels:", 1)
+        if thick_text = "":
+            return []
+        sz = num(sz_text)
+        content = angle_text & "," & thick_text
+    elseif kind = "circle":
+        w_text = ask_at_least("Width:", 1)
+        if w_text = "":
+            return []
+        h_text = ask_at_least("Height (same as width for a circle):", 1)
+        if h_text = "":
+            return []
+        border_color = ask_border()
+        if border_color = "cancel":
+            return []
+        sz = num(w_text)
+        content = h_text & "," & border_color
+    elseif kind = "poly":
+        sides_text = ask_at_least("Number of sides (3 = triangle, 4 = rectangle/square, 5+ = regular polygon):", 3)
+        if sides_text = "":
+            return []
+        if num(sides_text) = 4:
+            w_text = ask_at_least("Width:", 1)
+            if w_text = "":
+                return []
+            h_text = ask_at_least("Height:", 1)
+            if h_text = "":
+                return []
+            border_color = ask_border()
+            if border_color = "cancel":
+                return []
+            sz = num(w_text)
+            content = "rect," & h_text & "," & border_color
+        else:
+            sz_text = ask_at_least("Size (center to corner):", 1)
+            if sz_text = "":
+                return []
+            rot_text = ask_number("Rotation in degrees (0 = pointing straight up):")
+            if rot_text = "":
+                return []
+            border_color = ask_border()
+            if border_color = "cancel":
+                return []
+            sz = num(sz_text)
+            content = "poly," & sides_text & "," & border_color & "," & rot_text
+
+    color = color_dialog()
+    if color = "":
+        return []
+    return [kind, num(x_text), num(y_text), sz, color, content]

@@ -54,7 +54,7 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 |---|---|---|
 | 16 | [`fizzbuzz.lep`](fizzbuzz.lep) | Loops, conditionals, a function, string joining, and a list-backed control, all in one window |
 | 17 | [`todo_capstone.lep`](todo_capstone.lep) | A small todo-list app: controls, events, functions, parallel lists standing in for "records," and saving state to a file on close |
-| 18 | [`leopard-paint.lep`](leopard-paint.lep) | A small paint program: every drawn shape lives in parallel lists, a Log menu saves/loads/replays the picture as plain text using `split()`/`join()` to turn each shape into a delimited line and back. The only example demonstrating `on mousemove`/`.mouse_x`/`.mouse_y` (a live mouse-position readout) — see `turtle_full.lep` (12) for every other turtle/graphics command |
+| 18 | [`leopard-paint.lep`](leopard-paint.lep) | A small paint program split across modules, the largest of the modular examples (after `price-calc.lep` and `gradebook.lep`). The window file holds the controls, the Log menu and short handlers; [`paint/`](paint/) holds the picture and its undo/redo as a module with state (`picture.lep`), drawing on the canvas the window hands over (`draw.lep`), the dialog questions that build a shape (`questions.lep`), and saving and loading the picture as plain text with `split()`/`join()` (`picture_file.lep`). The only example demonstrating `on mousemove`/`.mouse_x`/`.mouse_y` (a live mouse-position readout) — see `turtle_full.lep` (12) for every other turtle/graphics command |
 
 ## Part 5 — Serial ports and networking
 

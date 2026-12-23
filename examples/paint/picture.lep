@@ -1,0 +1,83 @@
+# The picture: every shape drawn, the shapes Undo has taken off (for Redo),
+# and the background. It is kept here, between clicks, and only this file's
+# functions change it; the window asks them to.
+#
+# A shape is one list of six items:
+#   [kind, x, y, size, color, content]
+# where kind is "line", "circle", "poly" or "text", and content holds what
+# only that kind needs (see draw.lep).
+#
+# Why shapes = [[]] and not shapes = []: a function can't give a top-level
+# variable a new value with `=` (that would only make a variable of the one
+# call), but it can change an item of a list. Undo builds a new, shorter
+# list with remove_at(), so the list of shapes is kept as item 1 of an outer
+# list, and Undo replaces that item. The background never needs a new list,
+# only new items, so it is a plain list.
+
+shapes = [[]]
+undone = [[]]
+
+# canvas color, grid on, grid color, grid spacing
+background = ["lightgrey", false, "gainsboro", 50]
+
+function add_shape(shape):
+    shapes[1].add(shape)
+
+function all_shapes():
+    return shapes[1]
+
+function count():
+    return shapes[1].length
+
+# Takes the last shape off. false if there was nothing to undo.
+function undo():
+    n = shapes[1].length
+    if n = 0:
+        return false
+    undone[1].add(shapes[1][n])
+    shapes[1] = remove_at(shapes[1], n)
+    return true
+
+# Puts back the last shape Undo took off. false if there was nothing.
+function redo():
+    n = undone[1].length
+    if n = 0:
+        return false
+    shapes[1].add(undone[1][n])
+    undone[1] = remove_at(undone[1], n)
+    return true
+
+# A blank canvas with the starting background.
+function clear_all():
+    shapes[1] = []
+    undone[1] = []
+    background[1] = "lightgrey"
+    background[2] = false
+    background[3] = "gainsboro"
+    background[4] = 50
+
+# A picture read from a file. The grid spacing isn't saved in a file, so it
+# stays as it is.
+function replace_all(new_shapes, canvas_color, grid_on, grid_color):
+    shapes[1] = new_shapes
+    undone[1] = []
+    background[1] = canvas_color
+    background[2] = grid_on
+    background[3] = grid_color
+
+function set_canvas_color(c):
+    background[1] = c
+
+# Turns the grid on if it was off, off if it was on, and says which it is now.
+function toggle_grid():
+    background[2] = not background[2]
+    return background[2]
+
+function grid_is_on():
+    return background[2]
+
+function set_grid_color(c):
+    background[3] = c
+
+function set_grid_spacing(n):
+    background[4] = n

@@ -2,68 +2,41 @@
 # 	Text, Turtle, Button, and Menu controls simultaneously
 #
 # Each shape button asks a short series of questions (position, size, then a
-# color picker) and adds the finished shape to the canvas. Every shape drawn
-# is remembered in a set of parallel lists (fg_type/fg_x/fg_y/fg_size/
-# fg_color/fg_content, one slot per shape, all the same length) so Undo/Redo
-# can rebuild the picture from scratch instead of touching the canvas
-# directly - Leopard has no record/object type, so parallel lists are the
-# normal way to keep several fields about the same items (see 05_lists.lep
-# and todo_capstone.lep). The background (canvas color/grid color/grid on/
-# grid spacing) is separate from that list since only the latest choice ever
-# matters. The mouse position label at the bottom of the toolbox isn't part
-# of the picture at all - it's a live readout, updated by an `on mousemove`
-# handler on canvas1 reading its `.mouse_x`/`.mouse_y` properties.
+# color picker) and adds the finished shape to the canvas. Undo and Redo
+# rebuild the picture from scratch rather than rubbing anything out. The
+# Log menu saves the picture to a text file, loads one back, and replays it.
+# The mouse position label at the bottom of the toolbox is a live readout,
+# updated by an `on mousemove` handler reading canvas1's `.mouse_x`/`.mouse_y`.
 #
-# fg_content is a comma-delimited grab bag of kind-specific extra fields
-# (the outer save-file format already uses "|" between a shape's six fields,
-# so a *second*, distinct delimiter is needed for whatever a kind packs into
-# its own content slot):
-#   line   -> "angle,thickness"                  (fg_size holds length; angle in
-#                                                  degrees, 0 = straight up, matching
-#                                                  the poly rotation convention below)
-#   circle -> "height,bordercolor"               (fg_size holds width; ellipses and
-#                                                  circles are both this kind - equal
-#                                                  width/height is a circle)
-#   poly   -> "rect,height,bordercolor"          (fg_size holds width)
-#          -> "poly,sides,bordercolor,rotation"  (fg_size holds center-to-corner;
-#                                                  rotation in degrees, 0 = a corner
-#                                                  points straight up)
-#   text   -> the text itself (unchanged)
+# The program is split across files, like the price calculator
+# (price-calc.lep) and the gradebook (gradebook.lep). This file holds the
+# window, its controls, its menu and its event handlers; the rest is in the
+# paint folder:
 #
-# The status line under the canvas always shows just the most recent action.
-# The full history of what's been drawn lives in the fg_* lists themselves,
-# which double as "the log" - the Log menu's Save/Load/Replay write that log
-# out to a text file, read one back in, and redraw the canvas from it, using
-# split()/join() to turn each shape into one delimited line and back.
+#   picture.lep       the picture itself - shapes, undo/redo, background -
+#                     kept between clicks (a module with state)
+#   draw.lep          drawing it on a canvas; the window hands over canvas1
+#   questions.lep     the dialog questions that build a new shape
+#   picture_file.lep  saving a picture to a text file and loading one back
+#   numbers.lep       a number check that questions.lep and picture_file.lep
+#                     both use
+#
+# Only picture.lep knows what the picture is. draw.lep and picture_file.lep
+# are handed what to draw or save, and questions.lep hands back a new shape;
+# the handlers below pass things between them.
+
+use "paint/picture.lep"
+use "paint/draw.lep"
+use "paint/questions.lep"
+use "paint/picture_file.lep" as file
 
 window "Leopard Paint", 700, 680:
-
-## GLOBALS
-    bg_color = "lightgrey"
-    grid_on = false
-    grid_color = "gainsboro"
-    grid_spacing = 50
-
-    fg_type = []
-    fg_x = []
-    fg_y = []
-    fg_size = []
-    fg_color = []
-    fg_content = []
-
-    redo_type = []
-    redo_x = []
-    redo_y = []
-    redo_size = []
-    redo_color = []
-    redo_content = []
 
 ## GUI INITIALIZATION
 
 # Drawing area
     groupbox "CANVAS" as canvasGroup at 160, 10, 520, 600
     graphics as canvas1 at 170, 30, 500, 570
-    canvas1.backcolor(bg_color)
 
 # Drawing Toolbox
     groupbox "TOOLS" as toolsGroup at 20, 10, 140, 660
@@ -88,7 +61,7 @@ window "Leopard Paint", 700, 680:
     groupbox "Mouse" as mouseGroup at 30, 590, 120, 70
     label "X: -, Y: -" as mousePosLabel at 40, 620, 100, 30
 
-# Status area (last action only - see the Log menu for the full history)
+# Status area (last action only)
     groupbox "STATUS" as statusGroup at 170, 620, 460, 50
     textedit as status at 180, 640, 500, 25
     status.text = "Ready."
@@ -101,396 +74,105 @@ window "Leopard Paint", 700, 680:
 
 ## HELPER FUNCTIONS
 
-    function drawShape(kind, x, y, sz, color, content):
-        canvas1.fill(color)
-        canvas1.size(1)
-        canvas1.north()
-        if kind = "line":
-            parts = split(content, ",")
-            angle = num(parts[1])
-            thickness = num(parts[2])
-            canvas1.pen(color)
-            canvas1.size(thickness)
-            canvas1.place(x, y)
-            canvas1.turn(angle)
-            canvas1.down()
-            canvas1.go(sz)
-            canvas1.up()
-        elseif kind = "circle":
-            parts = split(content, ",")
-            h = num(parts[1])
-            border_color = parts[2]
-            if border_color = "":
-                canvas1.pen(color)
-            else:
-                canvas1.pen(border_color)
-            canvas1.place(x, y)
-            canvas1.ellipsefilled(sz, h)
-        elseif kind = "poly":
-            parts = split(content, ",")
-            mode = parts[1]
-            param2 = parts[2]
-            border_color = parts[3]
-            if border_color = "":
-                canvas1.pen(color)
-            else:
-                canvas1.pen(border_color)
-            canvas1.place(x, y)
-            if mode = "rect":
-                canvas1.boxfilled(sz, num(param2))
-            else:
-                canvas1.turn(num(parts[4]))
-                canvas1.polygonfilled(num(param2), sz)
-        elseif kind = "text":
-            canvas1.pen(color)
-            canvas1.font("Arial", 14)
-            canvas1.place(x, y)
-            canvas1.text(content)
+    # Draws the picture as picture.lep has it now. picture.background is read
+    # straight from the module: another file may read a module's variables,
+    # it just can't change them.
+    function refresh():
+        draw.redraw(canvas1, picture.background, picture.all_shapes())
+        if picture.grid_is_on():
+            btnGrid.text = "Grid: On"
+        else:
+            btnGrid.text = "Grid: Off"
 
-    function drawGrid():
-        canvas1.pen(grid_color)
-        canvas1.size(1)
-        for gx = 0 to 570 step grid_spacing:
-            canvas1.place(gx, 0)
-            canvas1.down()
-            canvas1.goto(gx, 570)
-            canvas1.up()
-        for gy = 0 to 570 step grid_spacing:
-            canvas1.place(0, gy)
-            canvas1.down()
-            canvas1.goto(570, gy)
-            canvas1.up()
+    # Asks the questions for a new shape and, unless one was cancelled, adds
+    # it to the picture and draws it. Says on the status line what happened.
+    function add_shape(kind, done_message):
+        shape = questions.ask_shape(kind)
+        if shape.length = 0:
+            status.text = "Cancelled."
+        else:
+            picture.add_shape(shape)
+            draw.draw_shape(canvas1, shape)
+            status.text = done_message
 
-    function refreshCanvas():
-        canvas1.backcolor(bg_color)
-        if grid_on:
-            drawGrid()
-        for i = 1 to fg_type.length:
-            drawShape(fg_type[i], fg_x[i], fg_y[i], fg_size[i], fg_color[i], fg_content[i])
-
-    # Asks position/size/color one question at a time (Leopard's dialogs are
-    # single-purpose - notice/confirm/ask/color_dialog - there's no one
-    # multi-field dialog box), then appends the shape to the fg_* lists and
-    # draws it. Returns false (and adds nothing) if any step is cancelled.
-    function addShape(kind):
-        content = ""
-        if kind = "text":
-            content = ask("Text to add:")
-            if content = "":
-                return false
-
-        x_text = ask("X position (0-460):")
-        if x_text = "":
-            return false
-        y_text = ask("Y position (0-410):")
-        if y_text = "":
-            return false
-
-        sz = 0
-        if kind = "line":
-            sz_text = ask("Length:")
-            if sz_text = "":
-                return false
-            sz = num(sz_text)
-            angle_text = ask("Angle in degrees (0 = straight up, 90 = right):")
-            if angle_text = "":
-                return false
-            thick_text = ask("Thickness in pixels:")
-            if thick_text = "":
-                return false
-            content = angle_text & "," & thick_text
-        elseif kind = "circle":
-            w_text = ask("Width:")
-            if w_text = "":
-                return false
-            h_text = ask("Height (same as width for a circle):")
-            if h_text = "":
-                return false
-            sz = num(w_text)
-            border_color = ""
-            if confirm("Add a border?"):
-                border_color = color_dialog()
-                if border_color = "":
-                    return false
-            content = h_text & "," & border_color
-        elseif kind = "poly":
-            sides_text = ask("Number of sides (3 = triangle, 4 = rectangle/square, 5+ = regular polygon):")
-            if sides_text = "":
-                return false
-            sides = num(sides_text)
-            border_color = ""
-            if sides = 4:
-                w_text = ask("Width:")
-                if w_text = "":
-                    return false
-                h_text = ask("Height:")
-                if h_text = "":
-                    return false
-                sz = num(w_text)
-                if confirm("Add a border?"):
-                    border_color = color_dialog()
-                    if border_color = "":
-                        return false
-                content = "rect," & h_text & "," & border_color
-            else:
-                sz_text = ask("Size (center to corner):")
-                if sz_text = "":
-                    return false
-                sz = num(sz_text)
-                rot_text = ask("Rotation in degrees (0 = pointing straight up):")
-                if rot_text = "":
-                    return false
-                if confirm("Add a border?"):
-                    border_color = color_dialog()
-                    if border_color = "":
-                        return false
-                content = "poly," & sides_text & "," & border_color & "," & rot_text
-
-        color = color_dialog()
-        if color = "":
-            return false
-
-        x = num(x_text)
-        y = num(y_text)
-        fg_type.add(kind)
-        fg_x.add(x)
-        fg_y.add(y)
-        fg_size.add(sz)
-        fg_color.add(color)
-        fg_content.add(content)
-
-        drawShape(kind, x, y, sz, color, content)
-        return true
-
-    # One line per shape ("kind|x|y|size|color|content"), plus a leading
-    # "background|color|grid_on|grid_color" line - the whole picture as plain text.
-    function buildSaveLines():
-        lines = []
-        lines.add(join(["background", bg_color, str(grid_on), grid_color], "|"))
-        for i = 1 to fg_type.length:
-            fields = [fg_type[i], str(fg_x[i]), str(fg_y[i]), str(fg_size[i]), fg_color[i], fg_content[i]]
-            lines.add(join(fields, "|"))
-        return lines
-
-    # The inverse of buildSaveLines(). A function can't reassign a global
-    # list (only mutate one in place - see 05_lists.lep's note on scoping),
-    # so this hands its results back as one list of results for the caller
-    # to unpack instead: [type, x, y, size, color, content, bg, grid, gridcolor].
-    # Malformed lines (wrong field count) are skipped rather than crashing
-    # the whole load.
-    function parseSaveLines(lines):
-        new_type = []
-        new_x = []
-        new_y = []
-        new_size = []
-        new_color = []
-        new_content = []
-        new_bg = "lightgrey"
-        new_grid = false
-        new_grid_color = "gainsboro"
-        for i = 1 to lines.length:
-            line = lines[i]
-            if line <> "":
-                fields = split(line, "|")
-                if fields[1] = "background" and fields.length = 4:
-                    new_bg = fields[2]
-                    new_grid = (fields[3] = "true")
-                    new_grid_color = fields[4]
-                elseif fields.length = 6:
-                    new_type.add(fields[1])
-                    new_x.add(num(fields[2]))
-                    new_y.add(num(fields[3]))
-                    new_size.add(num(fields[4]))
-                    new_color.add(fields[5])
-                    new_content.add(fields[6])
-        return [new_type, new_x, new_y, new_size, new_color, new_content, new_bg, new_grid, new_grid_color]
+    refresh()
 
 ## EVENT HANDLERS
 
     on click btnBG:
         chosen = color_dialog()
         if chosen <> "":
-            bg_color = chosen
-            refreshCanvas()
+            picture.set_canvas_color(chosen)
+            refresh()
             status.text = "Canvas color changed."
 
     on click btnGrid:
-        grid_on = not grid_on
-        if grid_on:
-            btnGrid.text = "Grid: On"
-        else:
-            btnGrid.text = "Grid: Off"
-        refreshCanvas()
+        picture.toggle_grid()
+        refresh()
         status.text = "Toggled grid."
 
     on click btnGridColor:
         chosen = color_dialog()
         if chosen <> "":
-            grid_color = chosen
-            refreshCanvas()
+            picture.set_grid_color(chosen)
+            refresh()
             status.text = "Grid color changed."
 
     on click btnGridSize:
-        size_text = ask("Grid spacing in pixels:")
+        size_text = questions.ask_at_least("Grid spacing in pixels:", 5)
         if size_text <> "":
-            grid_spacing = num(size_text)
-            refreshCanvas()
+            picture.set_grid_spacing(num(size_text))
+            refresh()
             status.text = "Grid spacing set to " & size_text & " pixels."
 
     on mousemove canvas1:
         mousePosLabel.text = "X: " & str(canvas1.mouse_x) & ", Y: " & str(canvas1.mouse_y)
 
     on click btnLine:
-        if addShape("line"):
-            status.text = "Drew a line."
-        else:
-            status.text = "Cancelled."
+        add_shape("line", "Drew a line.")
 
     on click btnCircle:
-        if addShape("circle"):
-            status.text = "Drew a circle/ellipse."
-        else:
-            status.text = "Cancelled."
+        add_shape("circle", "Drew a circle/ellipse.")
 
     on click btnPolygon:
-        if addShape("poly"):
-            status.text = "Drew a shape."
-        else:
-            status.text = "Cancelled."
+        add_shape("poly", "Drew a shape.")
 
     on click btnText:
-        if addShape("text"):
-            status.text = "Added text."
-        else:
-            status.text = "Cancelled."
+        add_shape("text", "Added text.")
 
     on click btnUndo:
-        n = fg_type.length
-        if n = 0:
-            status.text = "Nothing to undo."
-        else:
-            redo_type.add(fg_type[n])
-            redo_x.add(fg_x[n])
-            redo_y.add(fg_y[n])
-            redo_size.add(fg_size[n])
-            redo_color.add(fg_color[n])
-            redo_content.add(fg_content[n])
-
-            new_type = []
-            new_x = []
-            new_y = []
-            new_size = []
-            new_color = []
-            new_content = []
-            for i = 1 to n - 1:
-                new_type.add(fg_type[i])
-                new_x.add(fg_x[i])
-                new_y.add(fg_y[i])
-                new_size.add(fg_size[i])
-                new_color.add(fg_color[i])
-                new_content.add(fg_content[i])
-            fg_type = new_type
-            fg_x = new_x
-            fg_y = new_y
-            fg_size = new_size
-            fg_color = new_color
-            fg_content = new_content
-
-            refreshCanvas()
+        if picture.undo():
+            refresh()
             status.text = "Undid last shape."
+        else:
+            status.text = "Nothing to undo."
 
     on click btnRedo:
-        n = redo_type.length
-        if n = 0:
-            status.text = "Nothing to redo."
-        else:
-            fg_type.add(redo_type[n])
-            fg_x.add(redo_x[n])
-            fg_y.add(redo_y[n])
-            fg_size.add(redo_size[n])
-            fg_color.add(redo_color[n])
-            fg_content.add(redo_content[n])
-
-            new_type = []
-            new_x = []
-            new_y = []
-            new_size = []
-            new_color = []
-            new_content = []
-            for i = 1 to n - 1:
-                new_type.add(redo_type[i])
-                new_x.add(redo_x[i])
-                new_y.add(redo_y[i])
-                new_size.add(redo_size[i])
-                new_color.add(redo_color[i])
-                new_content.add(redo_content[i])
-            redo_type = new_type
-            redo_x = new_x
-            redo_y = new_y
-            redo_size = new_size
-            redo_color = new_color
-            redo_content = new_content
-
-            refreshCanvas()
+        if picture.redo():
+            refresh()
             status.text = "Redid shape."
+        else:
+            status.text = "Nothing to redo."
 
     on click btnClear:
-        fg_type = []
-        fg_x = []
-        fg_y = []
-        fg_size = []
-        fg_color = []
-        fg_content = []
-        redo_type = []
-        redo_x = []
-        redo_y = []
-        redo_size = []
-        redo_color = []
-        redo_content = []
-        bg_color = "lightgrey"
-        grid_on = false
-        grid_color = "gainsboro"
-        grid_spacing = 50
-        btnGrid.text = "Grid: Off"
-        refreshCanvas()
+        picture.clear_all()
+        refresh()
         status.text = "Cleared."
 
     on click mnuSave:
         path = save_file_dialog()
         if path <> "":
-            write_file(path, join(buildSaveLines(), "\n"))
+            file.save(path, picture.background, picture.all_shapes())
             status.text = "Saved picture to " & path
 
     on click mnuLoad:
         path = open_file_dialog()
         if path <> "":
-            contents = read_file(path)
-            result = parseSaveLines(split(contents, "\n"))
-            fg_type = result[1]
-            fg_x = result[2]
-            fg_y = result[3]
-            fg_size = result[4]
-            fg_color = result[5]
-            fg_content = result[6]
-            bg_color = result[7]
-            grid_on = result[8]
-            grid_color = result[9]
-
-            redo_type = []
-            redo_x = []
-            redo_y = []
-            redo_size = []
-            redo_color = []
-            redo_content = []
-
-            if grid_on:
-                btnGrid.text = "Grid: On"
-            else:
-                btnGrid.text = "Grid: Off"
-            refreshCanvas()
+            loaded = file.load(path)
+            picture.replace_all(loaded[1], loaded[2], loaded[3], loaded[4])
+            refresh()
             status.text = "Loaded picture from " & path
 
     on click mnuReplay:
-        n = fg_type.length
-        refreshCanvas()
-        status.text = "Replayed " & str(n) & " shape(s)."
+        refresh()
+        status.text = "Replayed " & str(picture.count()) & " shape(s)."

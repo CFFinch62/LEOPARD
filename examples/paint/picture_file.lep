@@ -1,0 +1,43 @@
+# Saving a picture as text and reading one back. The file is one line for
+# the background, "background|color|grid on|grid color", then one line per
+# shape, "kind|x|y|size|color|content" - the same file the one-file version
+# of Leopard Paint wrote, so pictures saved by either open in both.
+#
+# Like draw.lep, this file doesn't use picture.lep: it is handed what to
+# save and hands back what it read, and the window passes things between
+# them.
+
+use "numbers.lep"
+
+function save(path, background, shapes):
+    lines = [join(["background", background[1], str(background[2]), background[3]], "|")]
+    for shape in shapes:
+        lines.add(join([shape[1], str(shape[2]), str(shape[3]), str(shape[4]), shape[5], shape[6]], "|"))
+    write_file(path, join(lines, "\n"))
+
+# Returns [shapes, canvas color, grid on, grid color]. Lines that aren't a
+# background or a shape are skipped rather than stopping the program.
+function load(path):
+    shapes = []
+    canvas_color = "lightgrey"
+    grid_on = false
+    grid_color = "gainsboro"
+    for line in split(read_file(path), "\n"):
+        line = replace(line, "\r", "")
+        if line <> "":
+            fields = split(line, "|")
+            if fields[1] = "background" and fields.length = 4:
+                canvas_color = fields[2]
+                grid_on = (fields[3] = "true")
+                grid_color = fields[4]
+            elseif fields.length = 6 and is_shape(fields):
+                shapes.add([fields[1], num(fields[2]), num(fields[3]), num(fields[4]), fields[5], fields[6]])
+    return [shapes, canvas_color, grid_on, grid_color]
+
+function is_shape(fields):
+    if not contains(["line", "circle", "poly", "text"], fields[1]):
+        return false
+    for i = 2 to 4:
+        if not numbers.looks_like_number(fields[i]):
+            return false
+    return true

@@ -1,0 +1,83 @@
+# Drawing on a graphics control. Like form_tools.lep in the price
+# calculator, this file can't see the window's controls, so every function
+# is handed the canvas to draw on. It is also handed what to draw: it
+# doesn't use picture.lep, so it never decides what the picture is, only how
+# it looks.
+#
+# What a shape's content holds, by kind:
+#   line   -> "angle,thickness"                 size is the length; angle in
+#                                                 degrees, 0 = straight up
+#   circle -> "height,bordercolor"              size is the width; equal width
+#                                                 and height is a circle
+#   poly   -> "rect,height,bordercolor"         size is the width
+#          -> "poly,sides,bordercolor,rotation" size is centre to corner;
+#                                                 rotation 0 = a corner points up
+#   text   -> the text itself
+# An empty bordercolor means the border is the shape's own color.
+
+function draw_shape(canvas, shape):
+    kind = shape[1]
+    x = shape[2]
+    y = shape[3]
+    sz = shape[4]
+    color = shape[5]
+    content = shape[6]
+    canvas.fill(color)
+    canvas.size(1)
+    canvas.north()
+    if kind = "line":
+        parts = split(content, ",")
+        canvas.pen(color)
+        canvas.size(num(parts[2]))
+        canvas.place(x, y)
+        canvas.turn(num(parts[1]))
+        canvas.down()
+        canvas.go(sz)
+        canvas.up()
+    elseif kind = "circle":
+        parts = split(content, ",")
+        canvas.pen(border_or(parts[2], color))
+        canvas.place(x, y)
+        canvas.ellipsefilled(sz, num(parts[1]))
+    elseif kind = "poly":
+        parts = split(content, ",")
+        canvas.pen(border_or(parts[3], color))
+        canvas.place(x, y)
+        if parts[1] = "rect":
+            canvas.boxfilled(sz, num(parts[2]))
+        else:
+            canvas.turn(num(parts[4]))
+            canvas.polygonfilled(num(parts[2]), sz)
+    elseif kind = "text":
+        canvas.pen(color)
+        canvas.font("Arial", 14)
+        canvas.place(x, y)
+        canvas.text(content)
+
+function border_or(border_color, color):
+    if border_color = "":
+        return color
+    return border_color
+
+function draw_grid(canvas, grid_color, spacing):
+    canvas.pen(grid_color)
+    canvas.size(1)
+    for gx = 0 to 570 step spacing:
+        canvas.place(gx, 0)
+        canvas.down()
+        canvas.goto(gx, 570)
+        canvas.up()
+    for gy = 0 to 570 step spacing:
+        canvas.place(0, gy)
+        canvas.down()
+        canvas.goto(570, gy)
+        canvas.up()
+
+# Draws the whole picture again from nothing. `background` is
+# [canvas color, grid on, grid color, grid spacing], as picture.lep keeps it.
+function redraw(canvas, background, shapes):
+    canvas.backcolor(background[1])
+    if background[2]:
+        draw_grid(canvas, background[3], background[4])
+    for shape in shapes:
+        draw_shape(canvas, shape)
