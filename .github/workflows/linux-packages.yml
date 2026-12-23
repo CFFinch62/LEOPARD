@@ -1,14 +1,18 @@
-# Builds the .rpm and the AppImage and attaches them to a release.
+# Builds the .rpm, the AppImage and the macOS app and attaches them to a
+# release.
 #
-#   - When a release is published, both are built from the release's tag and
+#   - When a release is published, they are built from the release's tag and
 #     uploaded to it (replacing files of the same name already there).
-#   - Run by hand (Actions > Linux packages > Run workflow), it is a trial run:
-#     both are built from the chosen branch or tag and kept as workflow
+#   - Run by hand (Actions > Release packages > Run workflow), it is a trial
+#     run: they are built from the chosen branch or tag and kept as workflow
 #     artifacts for a week. Nothing is uploaded to a release.
 #
 # The .deb is not built here: it is built and committed with the version bump
-# (packaging/README.md) and attached when the release is made.
-name: Linux packages
+# (packaging/README.md) and attached when the release is made. Nor is the
+# Windows build, which is made on a Windows computer.
+#
+# (The file is still called linux-packages.yml, from before it built for macOS.)
+name: Release packages
 
 on:
   release:
@@ -163,3 +167,96 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/linux/LeopardIDE-*.AppImage --clobber
+
+  macos:
+    name: macOS app (${{ matrix.arch }})
+    # One build for each kind of Mac: PyInstaller builds for the processor it
+    # runs on. The Intel build also runs on Apple silicon, with Rosetta 2, but
+    # the arm64 one starts faster there. macos-15-intel is the last Intel
+    # runner GitHub offers: when it is retired, drop it from the list.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            machine: x86_64
+          - runner: macos-15
+            arch: arm64
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write   # to upload to the release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag and pyproject.toml agree on the version
+        if: github.event_name == 'release'
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The release is $GITHUB_REF_NAME but pyproject.toml says $version"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Leopard with PyQt6 and PyInstaller
+        run: pip install -e ".[gui,build]"
+
+      - name: Build
+        run: |
+          python build_ide.py
+          app=dist/macos/LeopardIDE.app
+          built_for="$(lipo -archs "$app/Contents/MacOS/LeopardIDE")"
+          if [ "$built_for" != "${{ matrix.machine }}" ]; then
+            echo "::error::The app is built for $built_for, not ${{ matrix.machine }}"
+            exit 1
+          fi
+          codesign --verify --deep --strict "$app"
+
+      # ditto, not zip: it keeps the symbolic links and the signature of an
+      # .app as Finder's own Compress does.
+      - name: Zip it
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          zip="dist/macos/LeopardIDE-$version-macos-${{ matrix.arch }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/macos/LeopardIDE.app "$zip"
+          {
+            echo "### macOS app (${{ matrix.arch }})"
+            ls -lh "$zip" | awk '{print $5, $NF}'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Unzip it as a user would and start the IDE with no screen. It should
+      # still be running after 20 seconds; if not, it did not start.
+      - name: Start it
+        run: |
+          mkdir unzipped
+          ditto -x -k dist/macos/LeopardIDE-*.zip unzipped
+          codesign --verify --deep --strict unzipped/LeopardIDE.app
+          QT_QPA_PLATFORM=offscreen unzipped/LeopardIDE.app/Contents/MacOS/LeopardIDE &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then
+            status=0
+            wait "$pid" || status=$?
+            echo "::error::The IDE exited with status $status instead of staying open"
+            exit 1
+          fi
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/macos/LeopardIDE-*.zip
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/macos/LeopardIDE-*.zip --clobber

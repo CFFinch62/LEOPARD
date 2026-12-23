@@ -125,8 +125,16 @@ uploading either.
 The AppImage is built on Ubuntu 22.04 there, so the one on a release needs
 glibc 2.35 rather than the 2.38 of one built on Linux Mint 22.
 
-To try it without a release, run it by hand (**Actions > Linux packages > Run
-workflow**): the two files are kept with the run for a week and nothing is
+The same workflow builds the macOS app, which is not Linux packaging but is
+made the same way: `build_ide.py` runs on an Intel Mac and on an Apple-silicon
+one, each `LeopardIDE.app` is zipped as
+`LeopardIDE-<version>-macos-x64.zip` or `-macos-arm64.zip`, unzipped again and
+started, and attached to the release. The apps are not signed with an Apple
+developer ID or notarized, so macOS asks before opening one the first time
+(the main README says how). The Windows build is not made there.
+
+To try it without a release, run it by hand (**Actions > Release packages >
+Run workflow**): the files are kept with the run for a week and nothing is
 uploaded to a release.
 
 ## Notes
