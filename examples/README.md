@@ -35,7 +35,7 @@ button, `sound_demo.lep`'s chime) also expect to be run from this folder.
 | 8 | [`controls_showcase.lep`](controls_showcase.lep) | Every control kind (textbox, textedit, label, button, bmpbutton, listbox, combobox, radiobutton, checkbox, groupbox) and most properties/events at once |
 | 9 | [`dialogs.lep`](dialogs.lep) | `notice`/`confirm`/`ask`, plus the file/color/font picker dialogs |
 | 10 | [`menus.lep`](menus.lep) | Full menu support: submenus, separators, a checkable item |
-| 10b | [`price-calc.lep`](price-calc.lep) | A form laid out in the visual designer: five labelled textboxes and two buttons, styled with `.background`, `.color`, `.font`, `.fontsize` and `.bold` on the controls and on the window itself. Reset clears the boxes; Calculate has no handler yet, so it is a window to finish — a place to practise writing an `on click` |
+| 10b | [`price-calc.lep`](price-calc.lep) | A form laid out in the visual designer, with its work split across modules: fill in any two of price, margin, profit, markup and cost and the rest are worked out. The window file holds only controls and short event handlers; [`price_calc/`](price_calc/) holds the helpers it `use`s — `pricing.lep` (pure arithmetic), `money.lep` (checking typed text, formatting numbers) and `form_tools.lep` (shows how a module acts on controls: the window passes them in as a list) |
 
 ## Part 3 — Graphics and text controls
 

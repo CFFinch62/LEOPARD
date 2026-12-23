@@ -1,0 +1,67 @@
+# Turning what was typed into numbers, and numbers back into text.
+# Like pricing.lep, this file never touches a control: it is handed strings
+# and gives back strings and numbers.
+
+# What was typed, without spaces, "$", "%" or thousands commas.
+function clean(typed):
+    s = trim(typed)
+    s = replace(s, "$", "")
+    s = replace(s, "%", "")
+    s = replace(s, ",", "")
+    return trim(s)
+
+# true for 12, 12.50, .5 or -3. num() stops the program on text that isn't a
+# number, and there is no catching that, so check first.
+function looks_like_number(s):
+    if s = "":
+        return false
+    digits = 0
+    points = 0
+    for i = 1 to s.length:
+        ch = s[i]
+        if ch = "-" and i = 1:
+            continue
+        if ch = ".":
+            points = points + 1
+        elseif contains("0123456789", ch):
+            digits = digits + 1
+        else:
+            return false
+    return digits > 0 and points <= 1
+
+# Finds the two values that were entered. `names` and `entries` line up: the
+# name of each box and what was typed in it.
+# Returns [problem, name1, value1, name2, value2], where problem is "" when
+# exactly two boxes hold a number.
+function read_two(names, entries):
+    found_names = []
+    found_values = []
+    for i = 1 to names.length:
+        s = clean(entries[i])
+        if s <> "":
+            if not looks_like_number(s):
+                return ["\"" & trim(entries[i]) & "\" in " & upper(names[i]) & " is not a number.", "", 0, "", 0]
+            found_names.add(names[i])
+            found_values.add(num(s))
+    if found_names.length <> 2:
+        return ["Fill in exactly two of the boxes (you filled in " & str(found_names.length) & "), then press CALCULATE.", "", 0, "", 0]
+    return ["", found_names[1], found_values[1], found_names[2], found_values[2]]
+
+# A number with exactly two decimal places: 12.5 -> "12.50", 3 -> "3.00".
+function two_places(n):
+    cents = round(abs(n) * 100)
+    whole = floor(cents / 100)
+    part = cents - whole * 100
+    s = str(whole) & "."
+    if part < 10:
+        s = s & "0"
+    s = s & str(part)
+    if n < 0 and cents > 0:
+        s = "-" & s
+    return s
+
+function all_two_places(numbers):
+    texts = []
+    for n in numbers:
+        texts.add(two_places(n))
+    return texts

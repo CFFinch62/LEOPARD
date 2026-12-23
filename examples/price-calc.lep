@@ -1,4 +1,26 @@
-# Start typing here
+# Price calculator: a window program split across several files.
+#
+# Fill in any two of the five boxes and press CALCULATE; the other three are
+# worked out. (Margin and markup together are not enough: both are
+# percentages, so neither says how big the price is.)
+#
+# This file holds the window, its controls and its event handlers, and that
+# is all. The handlers stay short because the real work is in the files in
+# the price_calc folder:
+#
+#   pricing.lep     the arithmetic: numbers in, numbers out
+#   money.lep       typed text to numbers, numbers to text
+#   form_tools.lep  clearing, reading and filling a list of textboxes
+#
+# A file brought in with `use` can't see this window, so it can't name
+# txtPrice the way a VB6 module can name Form1.Text1. The handlers pass the
+# controls in as a list when a helper needs them (form_tools), and otherwise
+# pass plain strings and numbers (pricing, money).
+
+use "price_calc/pricing.lep"
+use "price_calc/money.lep"
+use "price_calc/form_tools.lep" as form
+
 window "Leopard Price Calculator", 350, 300:
     label "PRICE ($)" as lblPrice at 25, 30, 100, 24
     textbox as txtPrice at 160, 30, 140, 26
@@ -91,10 +113,22 @@ window "Leopard Price Calculator", 350, 300:
     window.color = "#f8e45c"
     window.font = "Monospace"
 
+    # The five boxes, in the order they appear on the form, and a name for
+    # each. Variables set here are seen by every handler below.
+    boxes = [txtPrice, txtMargin, txtProfit, txtMarkup, txtCost]
+    names = ["price", "margin", "profit", "markup", "cost"]
+
     on click btnReset:
-        txtPrice.text = ""
-        txtMargin.text = ""
-        txtProfit.text = ""
-        txtMarkup.text = ""
-        txtCost.text = ""
-        
+        form.clear_boxes(boxes)
+
+    on click btnCalc:
+        entered = money.read_two(names, form.texts_of(boxes))
+        if entered[1] <> "":
+            notice entered[1]
+        else:
+            solved = pricing.solve(entered[2], entered[3], entered[4], entered[5])
+            if solved[1] <> "":
+                notice solved[1]
+            else:
+                values = pricing.all_five(solved[2], solved[3])
+                form.show(boxes, money.all_two_places(values))

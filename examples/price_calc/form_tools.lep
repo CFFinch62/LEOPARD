@@ -1,0 +1,22 @@
+# The one helper file that works on controls.
+#
+# A module can't see the main program's window: it has no way to reach in and
+# name txtPrice. So the main program hands over the controls to act on, in a
+# list, and these functions work on whatever they are given. That also means
+# they would work for any form, not just the price calculator's.
+
+function clear_boxes(boxes):
+    for b in boxes:
+        b.text = ""
+
+# What is typed in each box, as a list of strings in the same order.
+function texts_of(boxes):
+    texts = []
+    for b in boxes:
+        texts.add(b.text)
+    return texts
+
+# Puts texts[1] in boxes[1], texts[2] in boxes[2], and so on.
+function show(boxes, texts):
+    for i = 1 to boxes.length:
+        boxes[i].text = texts[i]

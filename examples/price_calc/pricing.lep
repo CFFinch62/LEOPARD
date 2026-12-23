@@ -1,0 +1,69 @@
+# The arithmetic of pricing. No controls and no text boxes here: numbers go
+# in and numbers come out, so this file would work just as well in a program
+# with no window at all.
+#
+#   profit = price - cost
+#   margin = profit as a percentage of the price
+#   markup = profit as a percentage of the cost
+
+function margin_of(price, cost):
+    return (price - cost) / price * 100
+
+function markup_of(price, cost):
+    return (price - cost) / cost * 100
+
+# All five values, in the order the form shows them.
+function all_five(price, cost):
+    return [price, margin_of(price, cost), price - cost, markup_of(price, cost), cost]
+
+# Works out the price and the cost from any two of the five values.
+# `first` and `second` name the two values that were entered, in the form's
+# order: price, margin, profit, markup, cost. `a` and `b` are their numbers.
+#
+# Leopard has no way to catch an error, so instead of stopping the program
+# this returns a list: [problem, price, cost]. The problem is "" when the two
+# values settle a price and a cost, and a message to show when they don't.
+function solve(first, a, second, b):
+    price = 0
+    cost = 0
+    switch first & "+" & second:
+        case "margin+markup":
+            return ["Margin and markup are both percentages. Together they don't say how big the price is, so one of the two values must be the price, the profit or the cost.", 0, 0]
+        case "price+margin":
+            price = a
+            cost = a - a * b / 100
+        case "price+profit":
+            price = a
+            cost = a - b
+        case "price+markup":
+            if b <= -100:
+                return ["A markup must be more than -100%.", 0, 0]
+            price = a
+            cost = a / (1 + b / 100)
+        case "price+cost":
+            price = a
+            cost = b
+        case "margin+profit":
+            if a = 0:
+                return ["A margin of 0% means no profit at any price. Enter the price or the cost instead.", 0, 0]
+            price = b / (a / 100)
+            cost = price - b
+        case "margin+cost":
+            if a >= 100:
+                return ["A margin must be under 100%.", 0, 0]
+            price = b / (1 - a / 100)
+            cost = b
+        case "profit+markup":
+            if b = 0:
+                return ["A markup of 0% means no profit at any cost. Enter the price or the cost instead.", 0, 0]
+            cost = a / (b / 100)
+            price = cost + a
+        case "profit+cost":
+            price = b + a
+            cost = b
+        case "markup+cost":
+            price = b * (1 + a / 100)
+            cost = b
+    if price <= 0 or cost <= 0:
+        return ["Those two values give a price of " & str(round(price, 2)) & " and a cost of " & str(round(cost, 2)) & ". Both must be more than zero.", 0, 0]
+    return ["", price, cost]
