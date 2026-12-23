@@ -350,7 +350,10 @@ class ThemeManager(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._settings = QSettings("BaseIDE", "Base IDE")
+        # Explicit default format: see the note in MainWindow.__init__.
+        self._settings = QSettings(
+            QSettings.defaultFormat(), QSettings.Scope.UserScope, "BaseIDE", "Base IDE"
+        )
         self._current_theme_name = self._load_saved_theme()
         self._current_theme = THEMES.get(self._current_theme_name, DARK_THEME)
 

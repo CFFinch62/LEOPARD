@@ -1077,6 +1077,22 @@ def test_a_console_already_below_stays_put_when_the_designer_comes_and_goes(ide,
     assert ide.content_splitter is splitter and console_is_below(ide)  # nothing was rebuilt
 
 
+def test_a_layout_saved_with_the_console_on_the_right_does_not_turn_the_next_window_sideways(ide, qapp):
+    # The console always starts below. Restoring a splitter state saved while it was
+    # on the right used to flip that splitter's orientation, putting the console on
+    # the right while the View menu said "below".
+    from leopard_ide.app.main_window import MainWindow
+
+    ide.console_right_action.trigger()
+    ide._save_window_state()
+    fresh = MainWindow()
+    try:
+        assert console_is_below(fresh) and fresh.console_below_action.isChecked()
+    finally:
+        fresh._settings.remove("window")  # leave nothing behind for later tests
+        fresh.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # Front and back
 # ---------------------------------------------------------------------------

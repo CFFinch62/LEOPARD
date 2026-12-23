@@ -42,7 +42,13 @@ class MainWindow(QMainWindow):
         self.theme_manager = ThemeManager(self)
         self.language_provider: LanguageProvider = LeopardLanguageProvider()
         self.settings_manager = SettingsManager()
-        self._settings = QSettings("LeopardIDE", "Leopard IDE")
+        # QSettings(organization, application) always uses the native format and
+        # ignores setDefaultFormat(); asking for the default format explicitly is the
+        # same thing in normal use, and lets the tests send settings to a throwaway
+        # folder (tests/conftest.py) instead of the user's real ones.
+        self._settings = QSettings(
+            QSettings.defaultFormat(), QSettings.Scope.UserScope, "LeopardIDE", "Leopard IDE"
+        )
         self.docs_dir = docs_dir or (
             Path(__file__).resolve().parent.parent.parent.parent / "user-docs"
         )
@@ -656,14 +662,23 @@ class MainWindow(QMainWindow):
         splitter_state = self._settings.value("window/splitter")
         if splitter_state is not None:
             self.splitter.restoreState(splitter_state)
-        content_splitter_state = self._settings.value("window/content_splitter")
+        content_splitter_state = self._settings.value(self._content_splitter_key())
         if content_splitter_state is not None:
             self.content_splitter.restoreState(content_splitter_state)
+
+    def _content_splitter_key(self) -> str:
+        """The settings key for the editor/console splitter as it is built now.
+
+        Console below and console on the right are differently shaped splitters,
+        and restoreState() also restores a splitter's orientation, so a state saved
+        from one must never be put on the other: it turned the console-below splitter
+        sideways, showing the console on the right while the View menu said below."""
+        return f"window/content_splitter_{self._built_console_position}"
 
     def _save_window_state(self) -> None:
         self._settings.setValue("window/geometry", self.saveGeometry())
         self._settings.setValue("window/splitter", self.splitter.saveState())
-        self._settings.setValue("window/content_splitter", self.content_splitter.saveState())
+        self._settings.setValue(self._content_splitter_key(), self.content_splitter.saveState())
 
     def closeEvent(self, event) -> None:
         for index in range(self.tabs.count()):
